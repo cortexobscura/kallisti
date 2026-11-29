@@ -23,6 +23,7 @@ describe("parseSettings", () => {
       voiceBitrate: 40000,
       musicBitrate: 128000,
       theme: "system",
+      serverColors: true,
       timeFormat: "24",
       echoCancellation: false,
       musicMode: true,
@@ -166,4 +167,11 @@ describe("micConstraints", () => {
       channelCount: { ideal: 2 },
     });
   });
+});
+
+it("lets members opt out of server colors and preserves that preference", () => {
+  expect(parseSettings(null).serverColors).toBe(true);
+  expect(parseSettings('{"serverColors":false}').serverColors).toBe(false);
+  expect(parseSettings('{"serverColors":"false"}').serverColors).toBe(true);
+  expect(parseSettings(JSON.stringify({ ...DEFAULT_SETTINGS, serverColors: false })).serverColors).toBe(false);
 });

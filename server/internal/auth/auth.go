@@ -278,7 +278,11 @@ func (a *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/api/server" && r.Method == http.MethodGet:
-		info := map[string]any{"password": a.ServerPassword}
+		w.Header().Set("Cache-Control", "no-store")
+		info := map[string]any{"password": a.ServerPassword, "theme": nil}
+		if palette, err := a.Store.Theme(); err == nil {
+			info["theme"] = palette
+		}
 		if on, err := a.Store.InviteOnly(); err == nil {
 			info["inviteOnly"] = on // else left out: the signup form finds out on submit
 		}

@@ -1,3 +1,4 @@
+import { parseInstanceTheme, THEME_TOKENS } from "./instanceTheme";
 import type { TextCategory } from "./categories";
 import type { ManageAction, ServerEvent, TextChannel } from "./textChannels";
 import { t } from "./i18n.svelte";
@@ -79,6 +80,11 @@ export const confirmsManage = (a: ManageAction): ((ev: ServerEvent) => boolean) 
   if ("recoveryLink" in a) return (ev) => ev.type === "recovery-link" && ev.user === a.recoveryLink;
   if ("captcha" in a) return (ev) => ev.type === "captcha" && ev.level === a.captcha;
   if ("serverName" in a) return (ev) => ev.type === "server-name" && ev.name === a.serverName.trim();
+  if ("theme" in a) {
+    const keys = ["dark", "light", ...THEME_TOKENS];
+    const expected = JSON.stringify(parseInstanceTheme(a.theme), keys);
+    return (ev) => (ev.type === "theme" || ev.type === "ready") && ev.theme !== undefined && JSON.stringify(ev.theme, keys) === expected;
+  }
   if ("removeLogo" in a) return (ev) => ev.type === "logo" && ev.version === "";
   if ("setMessageRules" in a || "messageRules" in a) return is("message-rules");
   if ("setHomeServers" in a || "homeServers" in a) return is("home-servers");

@@ -2,6 +2,7 @@ import type en from "../en/settings";
 import type { Translation } from "../types";
 
 export default {
+  "settings.serverColors": "Usar colores del servidor",
   "settings.oidcAccount": "Proveedor de identidad",
   "settings.oidcLinkHint": "Confirma tu contraseña actual para vincular tu cuenta del proveedor de identidad.",
   "settings.oidcLink": "Vincular {provider}",

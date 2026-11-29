@@ -268,6 +268,8 @@ type MumbleUser struct {
 }
 
 type Hub struct {
+	themeMu sync.Mutex // orders palette writes and broadcasts
+
 	store *store.Store
 	now   func() time.Time
 	// linkMu: a recovery link's check and its saving happen together, and
@@ -688,6 +690,8 @@ func (h *Hub) toWireFor(m store.Message, viewer *uint32) wireMessage {
 }
 
 type request struct {
+	Theme json.RawMessage `json:"theme"`
+
 	RequestID     string           `json:"requestId"` // optional edit correlation (not a send nonce)
 	Type          string           `json:"type"`
 	Name          string           `json:"name"`       // create-channel, rename-channel; emoji-token, delete-emoji; the user-emoji requests
@@ -1004,6 +1008,10 @@ func (c *Conn) dispatch(user mumble.Identity, req request) {
 			c.hub.QualityLimitsChanged(updated)
 		}
 		return
+	case "set-theme":
+		c.setTheme(*id, req.Theme)
+		return
+
 	case "logo-token":
 		c.logoToken(*id)
 		return

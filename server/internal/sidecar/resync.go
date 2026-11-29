@@ -60,5 +60,5 @@ func (c *Conn) resendReady(id mumble.Identity) {
 	if c.hub.voice != nil {
 		ready["online"] = maps.Clone(c.hub.online)
 	}
-	c.send(ready)
+	c.sendThemeReady(ready)
 }

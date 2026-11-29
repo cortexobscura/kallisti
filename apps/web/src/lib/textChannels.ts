@@ -1,3 +1,4 @@
+import { parseInstanceTheme, type InstanceTheme } from "./instanceTheme";
 import { parseChannelList, type ChannelList } from "./channelList";
 import { escapeHtml, type ChatMessage } from "@kallisti/protocol";
 import { markdown } from "./markdown";
@@ -164,6 +165,7 @@ export type ServerEvent =
       captcha?: CaptchaLevel;
       inviteOnly?: boolean;
       logo?: string;
+      theme?: InstanceTheme | null;
       // Registered users' direct chats (with messages).
       directs?: DirectChat[];
       streams?: LiveStream[];
@@ -261,6 +263,7 @@ export type ServerEvent =
   | { type: "server-name"; name: string }
   // The server's logo changed ("": removed; see lib/serverLogo).
   | { type: "logo"; version: string }
+  | { type: "theme"; theme: InstanceTheme | null | undefined }
   // Every connection (admins, asked for: see lib/connections).
   | { type: "connections"; connections: Connection[] }
   // The message rules (admins, asked for or saved: see lib/messageRules).
@@ -379,6 +382,7 @@ export type TextState = {
   // The server's logo's version (null: none, undefined: not known before
   // ready; see lib/serverLogo).
   logo: string | null | undefined;
+  theme: InstanceTheme | null | undefined;
   // Every connection, once asked for (admins).
   connections: Connection[] | null;
   // The message rules, once asked for (admins).
@@ -469,6 +473,7 @@ export const initialTextState: TextState = {
   inviteOnly: null,
   registrationInvites: null,
   logo: undefined,
+  theme: undefined,
   connections: null,
   messageRules: null,
   homeServers: null,
@@ -696,6 +701,7 @@ export const parseServerEvent = (raw: string): ServerEvent | null => {
         ...(typeof v.randomImageNames === "boolean" ? { randomImageNames: v.randomImageNames } : {}),
         ...(typeof v.inviteOnly === "boolean" ? { inviteOnly: v.inviteOnly } : {}),
         ...(isCaptchaLevel(v.captcha) ? { captcha: v.captcha } : {}),
+        theme: parseInstanceTheme(v.theme),
         ...(typeof v.logo === "string" && v.logo ? { logo: v.logo } : {}),
         ...(Array.isArray(v.directs) ? { directs: v.directs.filter(isDirect) } : {}),
         ...(isStreams(v.streams) ? { streams: v.streams } : {}),
@@ -792,6 +798,8 @@ export const parseServerEvent = (raw: string): ServerEvent | null => {
       return isCaptchaLevel(v.level) ? { type: "captcha", level: v.level } : null;
     case "server-name":
       return typeof v.name === "string" ? { type: "server-name", name: v.name } : null;
+    case "theme":
+      return { type: "theme", theme: parseInstanceTheme(v.theme) };
     case "logo":
       return typeof v.version === "string" ? { type: "logo", version: v.version } : null;
     case "connections": {
@@ -974,6 +982,7 @@ export const reduceText = (state: TextState, event: ServerEvent): TextState => {
         inviteOnly: event.inviteOnly ?? null,
         registrationInvites: null,
         logo: event.logo ?? null,
+        theme: event.theme,
         directs: { ...state.directs, ...Object.fromEntries((event.directs ?? []).map((d) => [d.channel, d.peer])) },
         streams: event.streams ?? [],
         streamPreviews: keepPreviews({}, event.streams ?? []),
@@ -1059,6 +1068,8 @@ export const reduceText = (state: TextState, event: ServerEvent): TextState => {
       return { ...state, registrationInvites: event.invites };
     case "server-name":
       return state; // the root channel's name (Mumble)
+    case "theme":
+      return { ...state, theme: event.theme };
     case "logo":
       return { ...state, logo: event.version || null };
     case "connections":
@@ -1365,6 +1376,7 @@ export type ManageAction =
   | { deleteRegistrationInvite: number }
   | { serverName: string }
   | { removeLogo: true }
+  | { theme: InstanceTheme | null }
   // Every connection (admins).
   | { connections: true }
   // The message rules (admins): ask for them, or save new ones.
@@ -1422,6 +1434,7 @@ const manageBody = (a: ManageAction) => {
   if ("deleteRegistrationInvite" in a) return { type: "delete-registration-invite", invite: a.deleteRegistrationInvite };
   if ("captcha" in a) return { type: "set-captcha", level: a.captcha };
   if ("serverName" in a) return { type: "set-server-name", name: a.serverName };
+  if ("theme" in a) return { type: "set-theme", theme: a.theme };
   if ("removeLogo" in a) return { type: "remove-logo" };
   if ("connections" in a) return { type: "connections" };
   if ("messageRules" in a) return { type: "message-rules" };

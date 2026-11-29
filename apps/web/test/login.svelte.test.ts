@@ -404,3 +404,48 @@ describe("desktop login server boundary", () => {
     if (mumble) expect(field("current-password").value).toBe("");
   });
 });
+
+describe("login instance theme ownership", () => {
+  it("applies the selected server, clears for an older server, and releases on unmount", async () => {
+    const { afterdarkTheme } = await import("../src/lib/instanceTheme");
+    const a = fakeApi("a.example", { theme: afterdarkTheme });
+    const view = show("kallisti", a);
+    const accent = () => document.documentElement.style.getPropertyValue("--accent");
+    await vi.waitFor(() => expect(accent()).toBe(afterdarkTheme.dark!.accent));
+    view.replaceApi(fakeApi("b.example").api);
+    await vi.waitFor(() => expect(accent()).toBe(""));
+    view.replaceApi(a.api);
+    await vi.waitFor(() => expect(accent()).toBe(afterdarkTheme.dark!.accent));
+    await unmount(mounted.pop()!);
+    expect(accent()).toBe("");
+  });
+
+  it("ignores a theme response that arrives after the login view is gone", async () => {
+    const { afterdarkTheme } = await import("../src/lib/instanceTheme");
+    let respond!: (response: Response) => void;
+    const api = createAccountsApi("https://a.example", (async (url: string) => {
+      if (new URL(url).pathname === "/api/server") return new Promise<Response>((resolve) => { respond = resolve; });
+      return new Response("{}");
+    }) as typeof fetch);
+    show("kallisti", { api, fetcher: vi.fn() });
+    await unmount(mounted.pop()!);
+    respond(new Response(JSON.stringify({ theme: afterdarkTheme })));
+    await settle();
+    expect(document.documentElement.style.getPropertyValue("--accent")).toBe("");
+  });
+});
+
+it("ignores a previous server's slow palette after selecting another server", async () => {
+  const { afterdarkTheme } = await import("../src/lib/instanceTheme");
+  let respond!: (response: Response) => void;
+  const api = createAccountsApi("https://a.example", (async (url: string) => {
+    if (new URL(url).pathname === "/api/server") return new Promise<Response>((resolve) => { respond = resolve; });
+    return new Response("{}");
+  }) as typeof fetch);
+  const view = show("kallisti", { api, fetcher: vi.fn() });
+  view.replaceApi(fakeApi("b.example").api);
+  await settle();
+  respond(new Response(JSON.stringify({ theme: afterdarkTheme })));
+  await settle();
+  expect(document.documentElement.style.getPropertyValue("--accent")).toBe("");
+});

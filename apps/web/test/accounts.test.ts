@@ -214,3 +214,15 @@ describe("apiWithToken", () => {
     expect(calls.map((c) => (c.init.headers as Record<string, string>).Authorization)).toEqual(["Bearer tok", undefined]);
   });
 });
+
+it("validates instance themes in public server metadata", async () => {
+  for (const [theme, expected] of [
+    [undefined, undefined],
+    [null, null],
+    [{ dark: { "bg-main": "#101010" } }, { dark: { "bg-main": "#101010" } }],
+    [{ dark: { "bg-main": "</style>" } }, undefined],
+  ]) {
+    const api = createAccountsApi("https://srv", fakeFetch(200, { theme }, []));
+    expect((await api.serverInfo()).theme).toEqual(expected);
+  }
+});

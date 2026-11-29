@@ -53,6 +53,7 @@
   import { closeVoiceOutput } from "./lib/voice/output";
   import { swapContext } from "./lib/voice/restart";
   import { settings } from "./lib/settings.svelte";
+  import { instanceTheme } from "./lib/instanceTheme.svelte";
   import { themeOf } from "./lib/settings";
   import { oidcResult, withoutOidcResult } from "./lib/oidc";
   import { fediResult, reauthInstance, withoutFediResult } from "./lib/fedi";
@@ -69,8 +70,8 @@
   $effect(() => {
     const theme = themeOf(settings.value.theme, isSystemDark);
     document.documentElement.dataset.theme = theme;
-    const rail = getComputedStyle(document.documentElement).getPropertyValue("--bg-rail").trim();
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", rail);
+    instanceTheme.setEnabled(settings.value.serverColors);
+    instanceTheme.setMode(theme);
   });
 
   const PROXY_URL = import.meta.env.VITE_PROXY_URL ?? proxyUrl(location);

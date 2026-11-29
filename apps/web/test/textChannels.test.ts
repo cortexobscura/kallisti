@@ -775,3 +775,24 @@ describe("bot messages", () => {
     expect(parseServerEvent('{"type":"message","message":{"id":1,"channel":1,"author":"alice","text":"beep","at":1,"bot":"yes"}}')).toBeNull();
   });
 });
+
+describe("instance theme delivery", () => {
+  const palette = { dark: { "bg-main": "#101010" } };
+  it("distinguishes older servers, explicit removal, and a palette on ready", () => {
+    for (const theme of [undefined, null, palette]) {
+      const event = parseServerEvent(JSON.stringify({ type: "ready", channels: [], theme }))!;
+      expect(reduceText({ ...initialTextState, theme: palette }, event).theme).toEqual(theme);
+    }
+  });
+  it("replaces prior overrides and clears them on malformed updates", () => {
+    const state = { ...initialTextState, theme: palette };
+    for (const theme of [null, { dark: { "bg-main": "url(https://evil.example)" } }, { dark: { "unknown": "#ffffff" } }]) {
+      const event = parseServerEvent(JSON.stringify({ type: "theme", theme }))!;
+      expect(reduceText(state, event).theme).toBe(theme === null ? null : undefined);
+    }
+  });
+  it("uses the existing correlated administrative request envelope", () => {
+    expect(JSON.parse(manageRequest({ theme: palette }))).toEqual({ type: "set-theme", theme: palette });
+    expect(JSON.parse(manageRequest({ theme: null }))).toEqual({ type: "set-theme", theme: null });
+  });
+});

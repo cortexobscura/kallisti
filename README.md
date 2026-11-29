@@ -165,6 +165,12 @@ Bots are plain Mumble clients, so any Mumble bot works. For example,
 [kallisti-jukebox](https://github.com/kallisti-chat/kallisti-jukebox) plays
 music from Jellyfin in a voice channel, controlled with chat commands.
 
+## Instance themes
+
+Administrators can configure dark and light color palettes in Server settings.
+Members retain their preferred mode and can opt out of server colors. See
+[instance themes](docs/instance-themes.md) for setup, validation and compatibility.
+
 ## Website
 
 `site/` is the website at [kallisti.chat](https://kallisti.chat): plain HTML,

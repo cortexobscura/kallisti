@@ -2,6 +2,7 @@ import type en from "../en/settings";
 import type { Translation } from "../types";
 
 export default {
+  "settings.serverColors": "サーバーの配色を使う",
   "settings.oidcAccount": "認証プロバイダー",
   "settings.oidcLinkHint": "認証プロバイダーのアカウントを連携するには、現在のパスワードを確認してください。",
   "settings.oidcLink": "{provider}を連携",

@@ -12,6 +12,7 @@
   import { solveInWorker } from "../lib/captcha";
   import { formatFingerprint, isDesktop, serverHint, type CertificateProblem } from "../lib/desktop";
   import type { Credentials } from "../lib/connection.svelte";
+  import { instanceTheme } from "../lib/instanceTheme.svelte";
   import { iconHref, showIcons } from "../lib/serverLogo";
   import { localStore, safeGet, safeSet, tabStorage } from "../lib/storage";
   import { t } from "../lib/i18n.svelte";
@@ -254,8 +255,12 @@
     if (desktop?.kind === "mumble") return;
     const used = api;
     const at = shown();
+    let alive = true;
+    let release = instanceTheme.claim(undefined);
     void used.serverInfo().then((info) => {
-      if (!current(used, at)) return;
+      if (!alive || !current(used, at)) return;
+      release();
+      release = instanceTheme.claim(info.theme);
       inviteOnly = info.inviteOnly === true;
       askServerPassword = info.password;
       serverName = info.name;
@@ -263,6 +268,7 @@
       showIcons(document, api.base, info.logo);
       document.title = info.name ?? "Kallisti";
     });
+    return () => { alive = false; release(); };
   });
 
   // Credentials and policy belong to one server selection, not to the

@@ -21,6 +21,7 @@ export type Settings = {
   noiseSuppression: NoiseMode;
   // Colours: "system" follows the system's light or dark setting.
   theme: ThemeSetting;
+  serverColors: boolean;
   // Message times: 12 or 24 hours, or as the language has it.
   timeFormat: TimeFormat;
   // The browser's echo cancellation. Off with a headset: in WebKit (the
@@ -93,6 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   closeMicWhenMuted: false,
   noiseSuppression: "browser",
   theme: "dark",
+  serverColors: true,
   timeFormat: "auto",
   echoCancellation: true,
   autoGainControl: true,
@@ -138,6 +140,7 @@ export const parseSettings = (raw: string | null): Settings => {
       d.noiseSuppression === "off" || d.noiseSuppression === "strong" || d.noiseSuppression === "strongest"
         ? d.noiseSuppression
         : "browser",
+    serverColors: d.serverColors !== false,
     theme: d.theme === "light" || d.theme === "system" ? d.theme : "dark",
     timeFormat: d.timeFormat === "12" || d.timeFormat === "24" ? d.timeFormat : "auto",
     echoCancellation: d.echoCancellation !== false,

@@ -2,6 +2,7 @@ import type en from "../en/settings";
 import type { Translation } from "../types";
 
 export default {
+  "settings.serverColors": "使用服务器配色",
   "settings.oidcAccount": "身份提供商",
   "settings.oidcLinkHint": "请确认当前密码，以关联你的身份提供商账号。",
   "settings.oidcLink": "关联 {provider}",

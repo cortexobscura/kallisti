@@ -1,6 +1,8 @@
 <script lang="ts">
   import { banAddress, type Ban, type Registered } from "@kallisti/protocol";
   import { untrack } from "svelte";
+  import InstanceThemeSettings from "./InstanceThemeSettings.svelte";
+  import type { InstanceTheme } from "../lib/instanceTheme";
   import CategoryDialog from "./CategoryDialog.svelte";
   import { serverGroupTitles, serverSections, type ServerSectionId } from "../lib/serverSettingsSections";
   import { around } from "../lib/i18n";
@@ -61,6 +63,8 @@
     onAddSticker,
     onEditSticker,
     onDeleteSticker,
+    theme,
+    onTheme,
     serverName = "",
     onServerName,
     logo = null,
@@ -116,6 +120,8 @@
     onEditSticker: (id: number, fields: StickerFields) => Promise<void>;
     onDeleteSticker: (id: number) => Promise<void>;
     // Admins: the server's name; without onServerName, no Overview.
+    theme?: InstanceTheme | null;
+    onTheme?: (theme: InstanceTheme | null) => Promise<void>;
     serverName?: string;
     onServerName?: (name: string) => Promise<void>;
     // The logo (null: none); without onUploadLogo, no logo controls.
@@ -388,6 +394,7 @@
         <SaveStatus save={saves.name.state} />
       </form>
       <p class="note">{t("admin.serverNameNote")}</p>
+      {#if onTheme}<InstanceThemeSettings {theme} onSave={onTheme} />{/if}
       {#if onUploadLogo}
         <div class="logo-row">
           {#if logo}<img class="logo" src={logo} alt={t("admin.logoAlt")} />{/if}

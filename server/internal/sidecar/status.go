@@ -162,7 +162,7 @@ func (c *Conn) sendReady(id mumble.Identity, ready map[string]any) {
 	if c.hub.voice != nil {
 		ready["online"] = c.hub.syncOnline(c)
 	}
-	c.send(ready)
+	c.sendThemeReady(ready)
 	c.hub.syncStatuses(c, c) // also the account's other sessions: no longer all away
 }
 

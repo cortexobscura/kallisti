@@ -74,6 +74,7 @@
   import { htmlToLines, htmlToText } from "../lib/htmlText";
   import { previewText } from "../lib/markdown";
   import { parseSearch, type SearchPlace } from "../lib/search";
+  import { instanceTheme } from "../lib/instanceTheme.svelte";
   import { iconHref, showIcons } from "../lib/serverLogo";
   import { directChatWith, toChatMessage, type DisplayMessage, type Peer, type TextMessage, type UserTarget } from "../lib/textChannels";
   import { hiddenMembers, offlineMembers, pictureNames, readerGroups } from "../lib/members";
@@ -1427,6 +1428,10 @@
       if (page.title === mine) document.title = name;
     };
   });
+  $effect(() => {
+    if (!active) return;
+    return instanceTheme.claim(text.theme);
+  });
   // Once the server said (the page has its icons until then); Kallisti's
   // again when the client goes (another server may come next).
   $effect(() => {
@@ -2208,6 +2213,8 @@
     onAddSticker={connection.uploadSticker}
     onEditSticker={connection.renameSticker}
     onDeleteSticker={connection.deleteSticker}
+    theme={text.theme}
+    onTheme={mayChangeGuests(server, text) && text.theme !== undefined ? (theme) => connection.request({ theme }) : undefined}
     {serverName}
     onServerName={mayChangeGuests(server, text) ? (name) => connection.request({ serverName: name }) : undefined}
     logo={text.logo ? iconHref(connection.httpBase, 192, text.logo) : null}

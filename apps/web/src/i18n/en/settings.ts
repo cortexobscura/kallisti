@@ -1,6 +1,7 @@
 import type { Messages } from "../../lib/i18n";
 
 export default {
+  "settings.serverColors": "Use server colors",
   "settings.oidcAccount": "Identity provider",
   "settings.oidcUnavailable": "This login provider is unavailable. Ask the server administrator to restore it.",
   "settings.oidcLinkHint": "Confirm your current password to link your identity provider account.",

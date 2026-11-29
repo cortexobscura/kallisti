@@ -2,6 +2,7 @@
 // every call includes credentials (the API may be on another origin in
 // development). The desktop app (session given) cannot use the cookie (it
 // is third-party there): it keeps the server's token and sends it.
+import { parseInstanceTheme } from "./instanceTheme";
 import type { Challenge, Proof } from "./captcha";
 import type { OidcLink, OidcProvider } from "./oidc";
 import type { FediLink } from "./fedi";
@@ -176,7 +177,7 @@ export const createAccountsApi = (base: string, fetchFn: typeof fetch = fetch, s
     // its logo's version (null: not known, with Murmur or an older server;
     // no logo).
     serverInfo: async () => {
-      const v = (await call("/api/server").catch(() => ({}))) as { password?: boolean; name?: unknown; logo?: unknown; inviteOnly?: boolean; udpPort?: unknown };
+      const v = (await call("/api/server").catch(() => ({}))) as { password?: boolean; name?: unknown; logo?: unknown; theme?: unknown; inviteOnly?: boolean; udpPort?: unknown };
       const text = (x: unknown) => (typeof x === "string" && x ? x : null);
       // udpPort: the Mumble port, for voice over UDP in the apps.
       const port = typeof v.udpPort === "number" && Number.isInteger(v.udpPort) && v.udpPort > 0 && v.udpPort < 65536 ? v.udpPort : null;
@@ -184,6 +185,7 @@ export const createAccountsApi = (base: string, fetchFn: typeof fetch = fetch, s
         password: v.password !== false,
         name: text(v.name),
         logo: text(v.logo),
+        theme: parseInstanceTheme(v.theme),
         ...(typeof v.inviteOnly === "boolean" && { inviteOnly: v.inviteOnly }),
         ...(port !== null && { udpPort: port }),
       };

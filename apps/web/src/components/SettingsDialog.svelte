@@ -656,6 +656,11 @@
       </label>
 
       <label>
+        <input type="checkbox" checked={settings.serverColors} onchange={(e) => onChange({ serverColors: e.currentTarget.checked })} />
+        {t("settings.serverColors")}
+      </label>
+
+      <label>
         {t("settings.timeFormat")}
         <select value={settings.timeFormat} onchange={(e) => onChange({ timeFormat: e.currentTarget.value as TimeFormat })}>
           <option value="auto">{t("settings.timeAuto")}</option>
