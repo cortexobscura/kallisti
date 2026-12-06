@@ -2,8 +2,8 @@ import type en from "../en/admin";
 import type { Translation } from "../types";
 
 export default {
-  "admin.randomImageNames": "Utiliser des noms de fichiers aléatoires pour les images",
-  "admin.randomImageNamesNote": "Remplace les noms de fichiers d’origine par des noms aléatoires pour les nouvelles images envoyées. Les fichiers existants et les métadonnées EXIF restent inchangés.",
+  "admin.randomImageNames": "Utiliser des noms de fichiers aléatoires pour les envois",
+  "admin.randomImageNamesNote": "Remplace les noms de fichiers d’origine par des noms aléatoires pour les nouveaux envois (images, vidéos et autres fichiers). Les fichiers existants et les métadonnées EXIF restent inchangés.",
   "admin.serverSettingsTitle": "Paramètres du serveur",
   "admin.sectionOverview": "Vue d'ensemble",
   "admin.sectionQuality": "Voix et streaming",
@@ -234,7 +234,7 @@ export default {
   "admin.addSpeakerOption": "Ajouter quelqu'un (inscrit et en ligne)…",
   "admin.nobodyCanSpeak": "Personne ne peut parler. Tu peux ajouter des utilisateurs inscrits qui sont en ligne.",
   "admin.readOnly": "Lecture seule",
-  "admin.readOnlyNote": "Seuls les admins, les modérateurs et les personnes ci-dessous peuvent écrire. Tous les autres lisent.",
+  "admin.readOnlyNote": "Seuls les admins, les modérateurs et les personnes ci-dessous peuvent écrire. Tous les autres lisent et peuvent réagir.",
   "admin.whoCanPost": "Qui d'autre peut écrire",
   "admin.addPoster": "Ajouter quelqu'un qui peut écrire",
   "admin.nobodyCanPost": "Seuls les admins et les modérateurs peuvent écrire. Tu peux ajouter des utilisateurs inscrits qui sont en ligne.",

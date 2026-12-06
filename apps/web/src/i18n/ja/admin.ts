@@ -2,8 +2,8 @@ import type en from "../en/admin";
 import type { Translation } from "../types";
 
 export default {
-  "admin.randomImageNames": "画像のファイル名をランダム化",
-  "admin.randomImageNamesNote": "新しくアップロードする画像の元のファイル名をランダムな名前に置き換えます。既存のアップロードとEXIFメタデータは変更されません。",
+  "admin.randomImageNames": "アップロードのファイル名をランダム化",
+  "admin.randomImageNamesNote": "新しくアップロードするファイル（画像、動画、その他のファイル）の元のファイル名をランダムな名前に置き換えます。既存のアップロードとEXIFメタデータは変更されません。",
   "admin.serverSettingsTitle": "サーバー設定",
   "admin.sectionOverview": "概要",
   "admin.sectionQuality": "音声と配信",
@@ -219,7 +219,7 @@ export default {
   "admin.addSpeakerOption": "追加 (登録済みでオンラインのユーザー)…",
   "admin.nobodyCanSpeak": "誰も発言できません。オンラインの登録ユーザーを追加できます。",
   "admin.readOnly": "読み取り専用",
-  "admin.readOnlyNote": "管理者、モデレーター、以下の人だけが投稿できます。それ以外の人は読むだけです。",
+  "admin.readOnlyNote": "管理者、モデレーター、以下の人だけが投稿できます。それ以外の人は読むことと、リアクションすることができます。",
   "admin.whoCanPost": "ほかに投稿できる人",
   "admin.addPoster": "投稿できる人を追加",
   "admin.nobodyCanPost": "管理者とモデレーターだけが投稿できます。オンラインの登録ユーザーを追加できます。",

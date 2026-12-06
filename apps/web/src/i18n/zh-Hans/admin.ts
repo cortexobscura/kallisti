@@ -2,8 +2,8 @@ import type en from "../en/admin";
 import type { Translation } from "../types";
 
 export default {
-  "admin.randomImageNames": "随机生成图片文件名",
-  "admin.randomImageNamesNote": "将新上传图片的原始文件名替换为随机名称。现有上传文件和 EXIF 元数据保持不变。",
+  "admin.randomImageNames": "随机生成上传文件名",
+  "admin.randomImageNamesNote": "将新上传文件（图片、视频和其他文件）的原始文件名替换为随机名称。现有上传文件和 EXIF 元数据保持不变。",
   "admin.serverSettingsTitle": "服务器设置",
   "admin.sectionOverview": "概况",
   "admin.sectionQuality": "语音与直播",
@@ -219,7 +219,7 @@ export default {
   "admin.addSpeakerOption": "添加人员（已注册且在线）…",
   "admin.nobodyCanSpeak": "没有人可以发言。你可以添加在线的注册用户。",
   "admin.readOnly": "只读",
-  "admin.readOnlyNote": "只有管理员、版主和下列人员可以发帖。其他人只能阅读。",
+  "admin.readOnlyNote": "只有管理员、版主和下列人员可以发帖。其他人可以阅读和添加回应。",
   "admin.whoCanPost": "其他可以发帖的人",
   "admin.addPoster": "添加可以发帖的人",
   "admin.nobodyCanPost": "只有管理员和版主可以发帖。你可以添加在线的注册用户。",

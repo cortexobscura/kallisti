@@ -2,8 +2,8 @@ import type en from "../en/admin";
 import type { Translation } from "../types";
 
 export default {
-  "admin.randomImageNames": "隨機產生圖片檔案名稱",
-  "admin.randomImageNamesNote": "將新上傳圖片的原始檔案名稱替換為隨機名稱。現有上傳檔案和 EXIF 中繼資料保持不變。",
+  "admin.randomImageNames": "隨機產生上傳檔案名稱",
+  "admin.randomImageNamesNote": "將新上傳檔案（圖片、影片和其他檔案）的原始檔案名稱替換為隨機名稱。現有上傳檔案和 EXIF 中繼資料保持不變。",
   "admin.serverSettingsTitle": "伺服器設定",
   "admin.sectionOverview": "概覽",
   "admin.sectionQuality": "語音與直播",
@@ -219,7 +219,7 @@ export default {
   "admin.addSpeakerOption": "新增人員（已註冊且在線上）…",
   "admin.nobodyCanSpeak": "沒有人可以說話。你可以新增在線上的已註冊使用者。",
   "admin.readOnly": "唯讀",
-  "admin.readOnlyNote": "只有管理員、版主和下列的人可以發文。其他人只能閱讀。",
+  "admin.readOnlyNote": "只有管理員、版主和下列的人可以發文。其他人可以閱讀和加上回應。",
   "admin.whoCanPost": "其他可以發文的人",
   "admin.addPoster": "新增可以發文的人",
   "admin.nobodyCanPost": "只有管理員和版主可以發文。你可以新增在線上的已註冊使用者。",

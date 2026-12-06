@@ -3,8 +3,8 @@ import type { Messages } from "../../lib/i18n";
 // Server settings, moderation, channel and member dialogs, emoji and
 // stickers lists.
 export default {
-  "admin.randomImageNames": "Randomize image filenames",
-  "admin.randomImageNamesNote": "Replace original filenames with random names for new image uploads. Existing uploads and EXIF metadata are unchanged.",
+  "admin.randomImageNames": "Randomize upload filenames",
+  "admin.randomImageNamesNote": "Replace original filenames with random names for new uploads (images, videos and other files). Existing uploads and EXIF metadata are unchanged.",
   // Server settings: categories and their groups.
   "admin.serverSettingsTitle": "Server settings",
   "admin.sectionOverview": "Overview",
@@ -233,7 +233,7 @@ export default {
   "admin.addSpeakerOption": "Add someone (registered and online)…",
   "admin.nobodyCanSpeak": "Nobody can speak. You can add registered users who are online.",
   "admin.readOnly": "Read only",
-  "admin.readOnlyNote": "Only admins, moderators and the people below can post. Everyone else reads.",
+  "admin.readOnlyNote": "Only admins, moderators and the people below can post. Everyone else reads and can react.",
   "admin.whoCanPost": "Who else can post",
   "admin.addPoster": "Add someone who can post",
   "admin.nobodyCanPost": "Only admins and moderators can post. You can add registered users who are online.",
