@@ -131,9 +131,11 @@
   import ChannelDialog from "./ChannelDialog.svelte";
   import StreamPreview from "./StreamPreview.svelte";
   import StreamStage from "./StreamStage.svelte";
+  import RoomGrid from "./RoomGrid.svelte";
   import { shareSources } from "../lib/stream/client.svelte";
   import { isCamera, ownerOf, watchAction } from "../lib/stream/protocol";
   import { follow, leaving, NOTHING_WATCHED, type StreamMemory } from "../lib/stream/rewatch";
+  import { autoWatch, roomTiles } from "../lib/stream/roomGrid";
   import { KINDS, qualityOptions, type Kind, type Quality } from "../lib/stream/quality";
   import { goLiveEntries, isLive, streamBlock, type GoLiveAction } from "../lib/stream/goLive";
   import ChannelMenu from "./ChannelMenu.svelte";
@@ -161,8 +163,9 @@
   import { IS_MAC, navAction, stepPlace } from "../lib/switcher";
   import { mirrorIds, withoutMirrors } from "../lib/mirrors";
   import { railBadge, tabTitle, type RailBadge } from "../lib/title";
-  import { inviteTarget, messageLink, parseMessageLink, plainLink, type ChannelLink } from "../lib/messageLink";
+  import { inviteTarget, messageLink, parseMessageLink, plainLink, voiceLink, type ChannelLink } from "../lib/messageLink";
   import { viewPath } from "../lib/address";
+  import { redeemFailed, roomInvited, roomJoin, type RoomChoice, type RoomPending } from "../lib/room";
   import { registrationLink } from "../lib/registration";
   import { recoveryLink } from "../lib/recovery";
   import { inviteLink, inviteOf, invitePlace, parseInviteLink } from "../lib/invites";
@@ -199,6 +202,7 @@
     link = null,
     onLinkUsed,
     address = null,
+    room = null,
     goTo = null,
     onAddress,
     friends,
@@ -259,6 +263,9 @@
     // address of what this client shows (push: the user moved there).
     address?: string | null;
     goTo?: { url: string } | null;
+    // Joined from a room link's screen (see lib/room): its voice channel
+    // without a question, the microphone and camera as chosen there.
+    room?: RoomPending | null;
     onAddress?: (path: string, push: boolean) => void;
     // My friends list (see lib/friends): this server's users in it, all of
     // them with where they are (on top of the member list), a direct chat
@@ -324,10 +331,10 @@
   });
   // Why there is no capture: the browser lacks something.
   const noVoice = $derived(unsupportedVoiceMessage(missingVoiceApis()));
-  // The server does not echo our own voice: add ourselves while sending.
+  // The server does not echo our own voice: add ourselves while speaking.
   const speaking = $derived.by(() => {
     const others = connection.playback?.speaking ?? [];
-    return new Set(capture?.transmitting && me ? [...others, me.session] : others);
+    return new Set(capture?.speaking && me ? [...others, me.session] : others);
   });
 
   $effect(() => connection.playback?.setDeaf(me?.selfDeaf ?? false));
@@ -357,7 +364,18 @@
   const lobby = $derived(isLobby(server));
   const voiceOn = $derived(inVoice(server));
   const prefs = $derived(settings.value);
-  $effect(() => capture?.setMode(prefs.mode));
+  // Joined from a room link (see enterRoom): the microphone sends all the
+  // time in that call (a quiet voice is not cut off), until the user picks
+  // a mode in the settings or leaves that call.
+  let openMicIn = $state<number | null>(null);
+  let openMicJoined = false;
+  const micMode = $derived(voiceOn && channelId === openMicIn ? "open" : prefs.mode);
+  $effect(() => capture?.setMode(micMode));
+  $effect(() => {
+    if (openMicIn === null) return;
+    if (voiceOn && channelId === openMicIn) openMicJoined = true;
+    else if (openMicJoined) [openMicIn, openMicJoined] = [null, false];
+  });
   // A rebound key never sends the keyup of the old one.
   $effect(() => {
     void prefs.pttKey;
@@ -407,7 +425,7 @@
   // Desktop app: the push-to-talk key works in the background too.
   // Own deriveds: `prefs` is a new object on every settings change, and
   // only the mode or the key may re-register the shortcut.
-  const pttOn = $derived(prefs.mode === "ptt");
+  const pttOn = $derived(micMode === "ptt");
   const pttKey = $derived(prefs.pttKey);
   $effect(() => {
     if (!isDesktop() || !pttOn || !capture || !pttHere) return;
@@ -432,7 +450,7 @@
       panel = "chat";
       return;
     }
-    if (prefs.mode !== "ptt" || !pttHere) return;
+    if (micMode !== "ptt" || !pttHere) return;
     const ev = { code: e.code, repeat: e.repeat, editable: isEditable(e.target) };
     if (pttBlocksDefault(ev, prefs.pttKey)) e.preventDefault();
     const action = pttAction(e.type as "keydown" | "keyup", ev, prefs.pttKey);
@@ -501,7 +519,7 @@
     onMenu: phone ? () => (panel = "channels") : undefined,
     // Phones have no PTT key: a hold button instead.
     onHoldTalk:
-      phone && prefs.mode === "ptt" && voiceOn
+      phone && micMode === "ptt" && voiceOn
         ? (down: boolean) => capture?.setPttDown(down)
         : phone && prefs.mode === "ptt" && remoteVoice
           ? remoteVoice.ptt
@@ -890,14 +908,38 @@
   let joinAsk = $state<number | null>(null);
   const callNow = $derived((voiceOn && !(lobby && channelId === 0)) || remoteVoice ? "here" : elsewhere ? "device" : "none");
   const askJoin = (id: number) => {
+    const { choice, rest } = roomJoin(roomPending, id); // for its own link only
+    roomPending = rest;
     if (!server.channels[id]) {
       flash(t("client.channelUnavailable"));
       return false;
     }
     if (voiceOn && id === channelId) show({ kind: "voice" });
+    else if (choice) enterRoom(id, choice);
     else joinAsk = id;
     return true;
   };
+  // A room link's choice (see room): the microphone first (no moment with
+  // an unwanted live one), the camera once we are in the channel.
+  let roomPending = untrack(() => room);
+  let cameraFor = $state<number | null>(null);
+  const enterRoom = (id: number, choice: RoomChoice) => {
+    updateSelf({ selfMute: !choice.mic, selfDeaf: false });
+    openMicIn = id;
+    join(id);
+    if (!choice.camera) return;
+    cameraFor = id;
+    setTimeout(() => cameraFor === id && (cameraFor = null), 3 * REJOIN_MS); // refused: no camera later
+  };
+  $effect(() => {
+    if (cameraFor !== null && voiceOn && channelId === cameraFor && streamClient)
+      untrack(() => {
+        cameraFor = null;
+        if (!streamClient.sharing.camera) void streamClient.startSharing("camera");
+      });
+  });
+  // "Copy call link": the voice channel's own link opens its join screen.
+  const copyRoomLink = (id: number) => void copy(Promise.resolve(voiceLink(site, id)), t("client.linkCopied"));
   // "Copy link": a plain link. "Copy invite link" (who manages a private
   // channel or category): a one-use invite, valid a week (no clipboard: no
   // invite made).
@@ -980,7 +1022,8 @@
     if (!url || !text.available || lost) return;
     untrack(() => {
       const token = parseInviteLink(url, site);
-      if (token) connection.manage({ redeemInvite: token });
+      // Another invite: the room's choice was not for it.
+      if (token) (roomPending = roomInvited(roomPending, null)), connection.manage({ redeemInvite: token });
       else openMessage(parseMessageLink(url, site));
       onLinkUsed?.();
     });
@@ -993,8 +1036,10 @@
   let newWebhook = $state<{ channel: number; id: number; token: string } | null>(null);
   $effect(() =>
     connection.onTextEvent((ev) => {
+      if (redeemFailed(ev)) roomPending = roomInvited(roomPending, null);
       if (ev.type !== "invite-joined") return;
       const place = invitePlace(ev);
+      roomPending = roomInvited(roomPending, place.kind === "voice" ? place.id : null); // a room is a voice channel
       if (place.kind === "text") show(place);
       else if (place.kind === "category") flash(t("client.categoryJoined"));
       else askJoin(place.id);
@@ -1689,6 +1734,37 @@
       step.watch.forEach((id) => void streamClient.watch(id));
     });
   });
+  // The call (see lib/stream/roomGrid): while the call view shows, the
+  // cameras in our voice channel play by themselves (up to a limit), each
+  // once while it is live (one we closed, or one that failed, stays
+  // closed); a new channel starts afresh.
+  // Kallisti servers only (their voice channels, not the lobby): Leave goes
+  // back to the lobby.
+  const inCall = $derived(lobby && voiceOn && channelId !== 0);
+  const tried = new Set<number>();
+  let triedIn: number | null = null;
+  let wasGone = false;
+  $effect(() => {
+    if (!streamClient) return;
+    const [streams, channel, inVoice, shown, watching, gone] = [text.streams, channelId, inCall, callShown, streamClient.watching, streamClient.gone];
+    untrack(() => {
+      // A lost stream connection drops them all: one more try each.
+      if (triedIn !== (inVoice ? channel : null) || (gone && !wasGone)) tried.clear();
+      wasGone = gone;
+      triedIn = inVoice ? channel : null;
+      // Watched by other ways too (a click, see rewatch): its end counts.
+      for (const id of watching) tried.add(id);
+      for (const id of tried) if (!streams.some((s) => s.session === id)) tried.delete(id);
+      for (const id of autoWatch({ streams, channel, inVoice: shown, me: me?.session, watching, declined: tried })) {
+        tried.add(id);
+        void streamClient.watch(id);
+      }
+    });
+  });
+  const callTiles = $derived(inCall ? roomTiles(users, text.streams, channelId, me?.session) : []);
+  // Shown in the voice channel's own view while a camera is on there.
+  const callShown = $derived(inCall && view.kind === "voice" && dm === null && (!!streamClient?.sharing.camera || callTiles.some((c) => c.camera !== null)));
+  const callCameras = $derived(new Set(callTiles.flatMap((c) => (c.camera === null ? [] : [c.camera]))));
   $effect(() => {
     streamClient?.setCameraDevice(prefs.cameraDeviceId);
   });
@@ -1957,6 +2033,7 @@
     canMembers={m.canMembers}
     canViewMembers={m.canViewMembers}
     onCopyLink={m.kind === "category" ? undefined : () => copyLink(m.kind, m.id)}
+    onCopyRoomLink={m.kind === "voice" && !(m.id in text.private) ? () => copyRoomLink(m.id) : undefined}
     onCopyInvite={inviteFor(m.kind, m.id) === null ? undefined : () => copyInvite(inviteFor(m.kind, m.id)!)}
     onViewMembers={() => channels.startViewMembers(m.kind, m.id)}
     canModerators={m.canModerators}
@@ -2297,14 +2374,17 @@
 
 {#if showSettings}
   <SettingsDialog
-    settings={prefs}
+    settings={{ ...prefs, mode: micMode }}
     voiceError={capture ? null : noVoice}
     level={capture?.level ?? -100}
     deviceLabel={capture?.deviceLabel ?? ""}
     fellBack={capture?.fellBack ?? false}
     noiseError={capture?.noiseError ?? null}
     noiseRunning={capture?.running ?? null}
-    onChange={settings.update}
+    onChange={(patch) => {
+      if (patch.mode) openMicIn = null;
+      settings.update(patch);
+    }}
     onEcho={setEchoTest}
     qualityLimits={text.qualityLimits}
     {account}
@@ -2475,11 +2555,31 @@
     <button class="backdrop" aria-label={t("client.closePanel")} onclick={() => (panel = "chat")}></button>
   {/if}
   {#snippet stage()}
-    {#if streamClient}
+    {#if streamClient && callShown && me}
+      {@const cameraEntry = goLive.entries.find((e) => e.action === "camera")}
+      {@const muted = me.selfMute || me.selfDeaf}
+      <RoomGrid
+        tiles={callTiles}
+        watching={streamClient.watching}
+        {speaking}
+        attach={streamClient.attach}
+        detach={streamClient.detach}
+        onWatch={(id) => void streamClient?.watch(id)}
+        me={{ session: me.session, name: me.name, muted }}
+        camera={{ media: streamClient.preview.camera, off: cameraEntry ? cameraEntry.off : t("login.roomNoCamera") }}
+        onMic={() => updateSelf(muted ? { selfMute: false, selfDeaf: false } : { selfMute: true, selfDeaf: me.selfDeaf })}
+        onCamera={() => toggleStream("camera")}
+        onLeave={leaveVoice}
+      />
+    {/if}
+    <!-- In the call view the cameras are in the grid; the rest (screen shares) here. -->
+    {@const others = streamClient?.watching.filter((id) => !(callShown && callCameras.has(id))) ?? []}
+    {#if streamClient && others.length}
       <StreamStage
-        sessions={streamClient.watching}
+        sessions={others}
         nameOf={nameOfSession}
         attach={streamClient.attach}
+        detach={streamClient.detach}
         onClose={closeStream}
         volumeOf={streamClient.volumeOf}
         onVolume={streamClient.setVolume}
@@ -2557,7 +2657,7 @@
             openSide("search");
           }
         : undefined}
-      stage={streamClient?.watching.length ? stage : undefined}
+      stage={callShown || streamClient?.watching.length ? stage : undefined}
       error={("error" in pane ? pane.error : null) ?? streamClient?.error}
       onPins={text.voiceChats && chatId !== null
         ? () => openSide(toggleSide(side, !phone || panel === "members", "pins"))

@@ -581,6 +581,9 @@ type wireUpload struct {
 	Preview     string `json:"preview,omitempty"`
 	PreviewType string `json:"previewType,omitempty"`
 	Description string `json:"description,omitempty"` // alt text
+	// Audio's tags (see mediasize.ReadTags).
+	Title  string `json:"title,omitempty"`
+	Artist string `json:"artist,omitempty"`
 }
 
 // wireAttachment is an upload to attach to a message being sent.
@@ -667,7 +670,7 @@ func (h *Hub) toWireFor(m store.Message, viewer *uint32) wireMessage {
 	}
 	for _, u := range m.Uploads {
 		w.Uploads = append(w.Uploads, wireUpload{URL: h.fileURL(u, ""), Name: u.Name, Type: u.Type, Size: u.Size, Width: u.Width, Height: u.Height,
-			Duration: u.Duration, Preview: h.previewURL(u), PreviewType: previewType(u), Description: u.Description})
+			Duration: u.Duration, Preview: h.previewURL(u), PreviewType: previewType(u), Description: u.Description, Title: u.Title, Artist: u.Artist})
 	}
 	if len(w.Uploads) > 0 {
 		w.Upload = &w.Uploads[0]
@@ -1122,6 +1125,7 @@ func (h *Hub) storeMumble(from mumble.Identity, where chat, text string, images 
 		n, last = n+1, m.ID
 		h.sendTo(where, map[string]any{"type": "message", "message": h.toWire(m)})
 		h.pushFor(where, m)
+		h.readOwn(from, m, nil)
 	}
 	// Only registered users' images are kept (with their upload quota):
 	// guests can use any name. Mumble clients see them live anyway.
@@ -1347,6 +1351,7 @@ func (h *Hub) deliver(from mumble.Identity, ch chat, m store.Message, by *Conn, 
 	} else if mirror := h.mirrorOf(ch.id); mirror != 0 && h.voice != nil {
 		h.voice.SendChannelText(from.Session, mirror, h.mumbleLive(m))
 	}
+	h.readOwn(from, m, by) // last: a write, and nobody waits for it
 }
 
 // mumbleLive is a new message for Mumble users: a webhook's comes from the
