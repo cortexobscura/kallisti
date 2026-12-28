@@ -418,12 +418,15 @@
   function keepBottom() {
     if (list && atBottom) list.scrollTop = list.scrollHeight;
   }
-  // The list gets shorter or taller (the keyboard, the window): a reader at
-  // the bottom stays there too.
+  // The list gets shorter or taller (the keyboard, the window), or its
+  // content does (a link card comes, a reaction): a reader at the bottom
+  // stays there too.
+  let content: HTMLElement | undefined = $state();
   $effect(() => {
-    if (!list) return;
+    if (!list || !content) return;
     const observer = new ResizeObserver(keepBottom);
     observer.observe(list);
+    observer.observe(content);
     return () => observer.disconnect();
   });
   // Older messages load while the reader comes near the top (see nearTop);
@@ -1424,7 +1427,7 @@
     </div>
     {/if}
 
-    <ol class="messages">
+    <ol class="messages" bind:this={content}>
       {#each items as item (itemKey(item))}
         {#if item.kind === "day"}
           <li class="divider" role="separator"><span>{formatDay(item.at, i18n.locale)}</span></li>
@@ -2447,6 +2450,7 @@
   .unread-bar .unread-jump {
     display: flex;
     flex: 1;
+    align-items: center;
     min-width: 0;
     justify-content: space-between;
     gap: 12px;
@@ -2884,6 +2888,7 @@
     flex-direction: column;
     gap: 4px;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
   .preview-site {
     font-size: 12px;
@@ -3413,6 +3418,10 @@
     line-height: 22px;
     resize: none;
     outline: none;
+  }
+  /* vh counts the space behind the keyboard too: keep messages in sight. */
+  :global(html[data-keyboard]) .composer textarea {
+    max-height: min(40vh, 200px);
   }
   input::placeholder,
   .composer textarea::placeholder {

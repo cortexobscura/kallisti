@@ -1,6 +1,8 @@
 # Kubernetes template
 
-`chart/` is a Helm chart for one public Kallisti installation on Kubernetes 1.26 or newer. It is not installable with its default values: the host, storage capacities, resource requests and limits, existing Secret and backup acknowledgment still require operator configuration. Chart version `0.1.2` targets Kallisti `v0.15.0` and defaults both Kallisti images to the published `0.15.0` tags. Do not apply the test fixture in `chart/ci/values.yaml`: it uses invalid image addresses, a nonexistent Secret and a fake backup acknowledgment.
+> **Deprecated: this chart is no longer maintained.** It stays at Kallisti 0.15.0, and a later release removes it. For a new installation, use [Docker Compose](../../docs/install-docker.md) or [the binary](../../docs/install-binary.md). If your release already runs newer images, do not go back to 0.15.0: database changes are one-way. If you run this chart today, see [Moving your data](../../docs/deploy/kubernetes.md#moving-your-data).
+
+`chart/` is a Helm chart for one public Kallisti installation on Kubernetes 1.26 or newer. It is not installable with its default values: the host, storage capacities, resource requests and limits, existing Secret and backup acknowledgment still require operator configuration. Chart version `0.1.3` targets Kallisti `v0.15.0` and defaults both Kallisti images to the published `0.15.0` tags. Do not apply the test fixture in `chart/ci/values.yaml`: it uses invalid image addresses, a nonexistent Secret and a fake backup acknowledgment.
 
 ## Cluster requirements
 
@@ -11,6 +13,8 @@
 - An **off-cluster** backup of the app claim (or a consistent database snapshot plus uploads and identity files), Caddy state, and the Secret/configuration, with a tested restore. Kallisti's own daily SQLite snapshots are on the app claim and do not protect against storage loss. Set `backup.confirmed=true` only after this exists. Size both claims and each container's CPU/memory requests and limits for measured load; the chart will refuse missing values.
 
 All three containers run as UID 1000 with read-only root filesystems. Caddy alone adds `NET_BIND_SERVICE` to bind 80/443; the copier reads Caddy's private store from a read-only mount and writes the app claim. The app never mounts the Caddy claim. Caddy sets security headers, compresses traffic, limits uploads to 11 MB and keeps access logs off because file URLs contain bearer keys. The copier validates the name, remaining validity and matching key every minute, then switches both files together. Kallisti uses its saved self-signed certificate until Caddy issues a valid one.
+
+The chart sets `LISTEN_ADDR=127.0.0.1`: only containers in the pod reach the app's port 8080, so other pods cannot choose their own `X-Forwarded-For`. The app's probes therefore run `wget` inside its container, and Caddy's do the same against its admin API on `127.0.0.1:2019`: your own images need a `wget` with BusyBox's options, and a changed Caddyfile must keep that API on. Kallisti 0.16.0 and older, including the chart's default images, ignore `LISTEN_ADDR` and still answer on the pod's address. With those, add a NetworkPolicy that lets only TCP 80, 443 and 64738 and UDP 64738 into the pod; the cluster's network plugin must enforce it, and no other policy may allow 8080 (policies add up).
 
 ## Prepare and check
 
@@ -32,7 +36,7 @@ helm template kallisti deploy/kubernetes/chart -n <namespace> -f /secure/path/ka
 helm upgrade --install kallisti deploy/kubernetes/chart -n <namespace> --create-namespace -f /secure/path/kallisti-values.yaml
 ```
 
-When upgrading an existing release, update any explicit `images.app` and `images.certSync` values to `0.15.0` (or the matching digests). Values in your private file or retained with `--reuse-values` override the new chart defaults. Take and export a pre-upgrade backup as described in the [deployment guide](../../docs/deploy/kubernetes.md#updates-and-rollback).
+When upgrading an existing release, update any explicit `images.app` and `images.certSync` values to `0.15.0` (or the matching digests); that version ignores `LISTEN_ADDR` and needs the NetworkPolicy [described above](#cluster-requirements). Values in your private file or retained with `--reuse-values` override the new chart defaults. Take and export a pre-upgrade backup as described in the [deployment guide](../../docs/deploy/kubernetes.md#updates-and-rollback).
 
 ## Optional separate uploads PVC
 

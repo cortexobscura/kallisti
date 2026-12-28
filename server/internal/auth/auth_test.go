@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/time/rate"
+
 	"kallisti.chat/server/internal/config"
 	"kallisti.chat/server/internal/store"
 )
@@ -757,7 +759,7 @@ func TestMumbleRegistrationAnswerFromOtherSitesDoesNotDependOnThePassword(t *tes
 
 // With HTTPS the cookie is __Host- (only this host can set it: a sibling
 // subdomain cannot plant one; a plain-named one: see
-// TestPlainCookiesMoveToHostOnly).
+// TestPlainCookiesDoNotCountOverHTTPS).
 func TestHostOnlyCookiesOverHTTPS(t *testing.T) {
 	a, srv := setup(t)
 	a.TrustForwardedFor = true
@@ -827,21 +829,26 @@ func TestSessionCookieProxyTrust(t *testing.T) {
 	}
 }
 
-// Sessions from before the __Host- cookies keep counting with the plain
-// name (until plainCookiesUntil: they end by then), and /api/me moves them
-// to the new name. A session made later (one a sibling subdomain could
-// plant now) does not count with it.
-func TestPlainCookiesMoveToHostOnly(t *testing.T) {
+// Over HTTPS a plain-named cookie counts for nothing, live session or not:
+// a sibling subdomain could have planted it.
+func TestPlainCookiesDoNotCountOverHTTPS(t *testing.T) {
 	a, srv := setup(t)
 	a.TrustForwardedFor = true
-	a.Now = func() time.Time { return plainCookiesUntil.Add(-2 * time.Hour) }
 	acc, _ := a.Store.CreateAccount(store.Account{Name: "alice", PasswordHash: "h", CertPEM: []byte("c"), KeyPEM: []byte("k")}, time.Now(), "")
-	a.Store.CreateSession(tokenHash("old"), acc.ID, plainCookiesUntil.Add(-time.Hour))
-	a.Store.CreateSession(tokenHash("new"), acc.ID, plainCookiesUntil.Add(time.Hour))
-	get := func(cookies ...*http.Cookie) *http.Response {
+	a.Store.CreateSession(tokenHash("live"), acc.ID, time.Now().Add(time.Hour))
+	plain := &http.Cookie{Name: CookieName, Value: "live"}
+	for _, tc := range []struct {
+		name    string
+		cookies []*http.Cookie
+		status  int
+	}{
+		{"the __Host- cookie", []*http.Cookie{{Name: "__Host-" + CookieName, Value: "live"}}, http.StatusOK},
+		{"the plain name", []*http.Cookie{plain}, http.StatusUnauthorized},
+		{"a __Host- one that is no session beside it", []*http.Cookie{{Name: "__Host-" + CookieName, Value: "gone"}, plain}, http.StatusUnauthorized},
+	} {
 		req, _ := http.NewRequest("GET", srv.URL+"/api/me", nil)
 		req.Header.Set("X-Forwarded-Proto", "https")
-		for _, c := range cookies {
+		for _, c := range tc.cookies {
 			req.AddCookie(c)
 		}
 		resp, err := http.DefaultClient.Do(req)
@@ -849,23 +856,9 @@ func TestPlainCookiesMoveToHostOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		return resp
-	}
-	resp := get(&http.Cookie{Name: CookieName, Value: "old"})
-	set := map[string]*http.Cookie{}
-	for _, c := range resp.Cookies() {
-		set[c.Name] = c
-	}
-	if resp.StatusCode != http.StatusOK || set["__Host-"+CookieName] == nil || set["__Host-"+CookieName].Value != "old" ||
-		set[CookieName] == nil || set[CookieName].MaxAge >= 0 {
-		t.Fatalf("an old session: %d %v", resp.StatusCode, resp.Cookies())
-	}
-	if resp := get(&http.Cookie{Name: CookieName, Value: "new"}); resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("a newer session with the plain name: %d", resp.StatusCode)
-	}
-	// The __Host- cookie wins, also when its session ended.
-	if resp := get(&http.Cookie{Name: "__Host-" + CookieName, Value: "gone"}, &http.Cookie{Name: CookieName, Value: "old"}); resp.StatusCode != http.StatusUnauthorized || len(resp.Cookies()) != 0 {
-		t.Fatalf("both cookies: %d %v", resp.StatusCode, resp.Cookies())
+		if resp.StatusCode != tc.status || len(resp.Cookies()) != 0 {
+			t.Fatalf("%s: %d %v", tc.name, resp.StatusCode, resp.Cookies())
+		}
 	}
 }
 
@@ -892,6 +885,89 @@ func TestFailuresKeepActiveNamesWhenFull(t *testing.T) {
 	// Later, names that are full again make room.
 	if ok, _ := f.take("newcomer", now.Add(time.Hour)); !ok {
 		t.Fatal("no room after an hour")
+	}
+}
+
+// fullLimiter has no room left: every entry is counting, one token short
+// of full.
+func fullLimiter(now time.Time) (*limiter, func(string, time.Time) bool) {
+	l := &limiter{}
+	allow := func(key string, at time.Time) bool {
+		return l.allowAt(at, key, rate.Limit(perMinute)/60, burst)
+	}
+	for i := range maxAddresses {
+		allow(fmt.Sprintf("junk%d", i), now)
+	}
+	return l, allow
+}
+
+// A full list does not grow: new addresses share a few limiters, and one
+// address gets no more there than its own limit; addresses in the list keep
+// their own.
+func TestLimiterWhenFull(t *testing.T) {
+	now := time.Now()
+	l, allow := fullLimiter(now)
+	for i := range burst {
+		if !allow("new", now) {
+			t.Fatalf("new address refused at attempt %d", i+1)
+		}
+	}
+	if allow("new", now) {
+		t.Error("new address over its limit")
+	}
+	served := 0
+	for i := range 100 * sharedLimiters {
+		if allow(fmt.Sprintf("new%d", i), now) {
+			served++
+		}
+	}
+	// All the others are used up too: about a hundred addresses for each.
+	if want := (sharedLimiters - 1) * burst; served != want {
+		t.Errorf("%d new addresses served, want %d", served, want)
+	}
+	if len(l.m) != maxAddresses {
+		t.Errorf("%d entries, want %d", len(l.m), maxAddresses)
+	}
+	for i := range burst - 1 {
+		if !allow("junk0", now) {
+			t.Fatalf("known address refused at attempt %d", i+2)
+		}
+	}
+	if allow("junk0", now) {
+		t.Error("known address over its limit")
+	}
+}
+
+// A full list is looked through once a second at most, and only idle
+// entries go. The shared limiters stay as they are.
+func TestLimiterMakesRoom(t *testing.T) {
+	now := time.Now()
+	l, allow := fullLimiter(now)
+	for range burst - 1 {
+		allow("junk0", now)
+	}
+	for range burst {
+		allow("new", now)
+	}
+	// One token comes back in 6 seconds.
+	at := func(d time.Duration) time.Time { return now.Add(d) }
+	allow("new", at(5500*time.Millisecond)) // looks: nothing idle yet
+	allow("new", at(6200*time.Millisecond)) // idle now, but not looked
+	if len(l.m) != maxAddresses || l.m["new"] != nil {
+		t.Errorf("looked again within a second: %d entries", len(l.m))
+	}
+	if !allow("late", at(6600*time.Millisecond)) {
+		t.Error("refused with room again")
+	}
+	if len(l.m) != 2 || l.m["late"] == nil || l.m["junk0"] == nil {
+		t.Errorf("%d entries, want the new one and the busy one", len(l.m))
+	}
+	// Full again: "new" used its token at 6.2 seconds.
+	for i := range maxAddresses - len(l.m) {
+		allow(fmt.Sprintf("more%d", i), at(6600*time.Millisecond))
+	}
+	if allow("new", at(6600*time.Millisecond)) {
+		t.Error("a shared limiter started anew")
 	}
 }
 

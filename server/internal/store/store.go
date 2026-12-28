@@ -280,6 +280,7 @@ func Open(path string) (*Store, error) {
 	// behind it on the same connection).
 	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)" +
 		"&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)" + walLimit
+	createPrivate(path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -287,6 +288,11 @@ func Open(path string) (*Store, error) {
 	// One writer at a time is all SQLite allows anyway, and an in-memory
 	// database exists only for one connection.
 	db.SetMaxOpenConns(1)
+	// Before the schema: also when that or a migration fails.
+	if err := makePrivate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("create schema: %w", err)
+	}
 	if _, err := db.Exec(schema + reactionsTable + ";" + statusTable + ";" + channelListTable + ";" + emojiTable + ";" + userEmojiTables + ";" + stickersTable + ";" + invitesTable + ";" + webhooksTable + ";" + pushTables + ";" + streamKeysTable + ";" + categoriesTable + ";" + threadsTable + ";" + oidcTables + ";" + fediTables + ";" + pollsTables + ";" + logoTable + ";" + accountServersTable + ";" + friendsTable + ";" + oauthTables + ";" + registrationTables + ";" + recoveryTable + ";" + apiTokensTable); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create schema: %w", err)
@@ -1668,16 +1674,6 @@ func (s *Store) CreateSessionVouched(tokenHash string, accountID int64, expires 
 func (s *Store) AccountBySession(tokenHash string, now time.Time) (Account, error) {
 	return scanAccount(s.db.QueryRow(`SELECT `+accountColumns+` FROM sessions x JOIN accounts a ON a.id = x.account_id
 		WHERE x.token_hash = ? AND x.expires_at > ?`, tokenHash, now.UnixMilli()))
-}
-
-// SessionExpires is when a session ends (ErrNotFound: none).
-func (s *Store) SessionExpires(tokenHash string) (time.Time, error) {
-	var at int64
-	err := s.db.QueryRow(`SELECT expires_at FROM sessions WHERE token_hash = ?`, tokenHash).Scan(&at)
-	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, ErrNotFound
-	}
-	return time.UnixMilli(at), err
 }
 
 func (s *Store) DeleteSession(tokenHash string) error {

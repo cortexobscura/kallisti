@@ -4,7 +4,8 @@
 
 - The database (`DB_PATH`): accounts, text channels, messages, reactions,
   read state and, with the built-in server, its registrations, channels and
-  rights.
+  rights. Its files are meant for the `kallisti` user only (Kallisti sets
+  that at each start, or logs a warning), so read them as that user or root.
 - The uploads (`UPLOAD_DIR`): files people sent. They are not in the
   database: back that folder up yourself. The folder and its files belong to
   the `kallisti` user and only it can read them (mode 0700 and 0600), so run
@@ -35,8 +36,20 @@ The copies are consistent snapshots (SQLite `VACUUM INTO`) named after the
 time in UTC (`kallisti-20261015-171302.db`). The newest `BACKUP_KEEP` (7)
 stay: each start uses one place, so after a few restarts the copy from
 before an update is gone (see [updating](updating.md)).
-Copy them to another machine as well: a backup on the same disk does not
-help when the disk fails.
+
+A copy gets this name when it is finished. One that was cut off (the server
+was killed) has `.tmp` in its name, and the next backup removes it. Older
+versions gave it the name of a finished copy: do not restore a file that is
+empty or has a `-journal` file next to it. Such files do not count towards
+`BACKUP_KEEP` and are never removed: delete them, each with its journal,
+yourself. `PRAGMA integrity_check` alone does not find them: SQLite can
+turn them into an empty database and answer `ok`.
+
+Copy the backups to another machine as well: a backup on the same disk does
+not help when the disk fails.
+
+The time of the newest copy is also a [metric](configuration.md#metrics), for
+an alert when backups stop.
 
 ## Restore
 

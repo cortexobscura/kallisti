@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"hash/maphash"
 	"kallisti.chat/server/internal/password"
 	"log/slog"
 	"mime"
@@ -16,6 +17,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -104,6 +106,8 @@ type Service struct {
 	// SetAvatar gives an account an avatar (a JPEG, see avatarimg), only
 	// if it has none if onlyIfNone. Nil: none.
 	SetAvatar func(acc store.Account, avatar []byte, onlyIfNone bool)
+	// Since the start, for the metrics.
+	FailedLogins, RateLimited atomic.Int64
 
 	logins, guests limiter
 	qr             qrGrants // see qr.go
@@ -112,33 +116,79 @@ type Service struct {
 	challenges     challenges
 }
 
-// limiter keeps a rate limiter per client IP.
+const (
+	// Addresses a limiter remembers at most.
+	maxAddresses = 10_000
+	// A full list is looked through this often at most: not for every new
+	// address, all of it under the lock.
+	walkEvery = time.Second
+	// The limiters new addresses share while the list is full, together 1%
+	// of what a full list allows.
+	sharedLimiters = 100
+)
+
+// sharedSeed is random, so that nobody can simply compute which addresses
+// share a limiter.
+var sharedSeed = maphash.MakeSeed()
+
+// limiter keeps a rate limiter per client IP. While its list is full, a new
+// address is not remembered but shares a limiter with others, always the
+// same one: others may have used it up, and alone it gets no more there than
+// its own limit. Once there is room it gets its own, a full one.
 type limiter struct {
-	mu sync.Mutex
-	m  map[string]*rate.Limiter
+	mu     sync.Mutex
+	m      map[string]*rate.Limiter
+	walked time.Time                     // the last look for idle entries
+	shared [sharedLimiters]*rate.Limiter // for new addresses while the list is full
 }
 
 func (l *limiter) allow(ip string, limit rate.Limit, burst int) bool {
 	key := clientip.Key(ip)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// The clock is read under the lock: a rate.Limiter that is given an
+	// older time than the last one counts the time between twice.
+	return l.allowAt(time.Now(), key, limit, burst)
+}
+
+// allowAt is allow for a key at now, with l.mu held.
+func (l *limiter) allowAt(now time.Time, key string, limit rate.Limit, burst int) bool {
 	if l.m == nil {
 		l.m = map[string]*rate.Limiter{}
 	}
-	lim, ok := l.m[key]
-	if !ok {
-		if len(l.m) > 10_000 {
-			// Keep memory bounded: drop idle limiters (full again), not all.
-			for k, v := range l.m {
-				if v.Tokens() >= float64(burst) {
-					delete(l.m, k)
-				}
-			}
-		}
+	lim := l.m[key]
+	switch {
+	case lim != nil:
+	case l.room(now, burst):
 		lim = rate.NewLimiter(limit, burst)
 		l.m[key] = lim
+	default:
+		shared := &l.shared[maphash.String(sharedSeed, key)%sharedLimiters]
+		if *shared == nil {
+			*shared = rate.NewLimiter(limit, burst)
+		}
+		lim = *shared
 	}
-	return lim.Allow()
+	return lim.AllowN(now, 1)
+}
+
+// room keeps the list bounded: only idle limiters (full again) go. One
+// still counting is never dropped, which would give its address a fresh
+// allowance.
+func (l *limiter) room(now time.Time, burst int) bool {
+	if len(l.m) < maxAddresses {
+		return true
+	}
+	if now.Sub(l.walked) < walkEvery {
+		return false
+	}
+	l.walked = now
+	for k, v := range l.m {
+		if v.TokensAt(now) >= float64(burst) {
+			delete(l.m, k)
+		}
+	}
+	return len(l.m) < maxAddresses
 }
 
 // failures counts failed logins per account name (hashed: names come from
@@ -333,10 +383,6 @@ func (a *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.streamKey(w, r)
 	case r.URL.Path == "/api/me" && r.Method == http.MethodGet:
 		if acc, ok := a.AccountFor(r); ok {
-			if token, plain := a.sessionCookie(r); plain && token == a.sessionToken(r) {
-				a.setSessionCookie(w, r, token)
-				http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
-			}
 			me := map[string]any{"name": acc.Name, "temporary": acc.Temporary, "password": acc.PasswordHash != "", "session": sessionID(a.SessionKey(r))}
 			if f := a.fediMe(acc); f != nil {
 				me["fedi"] = f
@@ -372,32 +418,7 @@ func (a *Service) sessionToken(r *http.Request) string {
 	if !config.CookieOrigin(a.AllowedOrigins, r.Header.Get("Origin")) {
 		return ""
 	}
-	token, _ := a.sessionCookie(r)
-	return token
-}
-
-// plainCookiesUntil: sessions from before the __Host- cookies (deployed
-// 2026-10-28) count with their plain-named cookie over HTTPS until then
-// (sessions last 30 days: one made after the deploy ends later), and
-// /api/me moves them to the new name, so nobody has to log in again.
-// Remove after the date.
-var plainCookiesUntil = time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
-
-// sessionCookie is the session cookie's value; plain: the old name.
-func (a *Service) sessionCookie(r *http.Request) (string, bool) {
-	if token := a.cookie(r, CookieName); token != "" {
-		return token, false
-	}
-	// Only a session from before (it ends by then: sessions are not
-	// extended): a sibling subdomain cannot plant a new one.
-	if a.secure(r) && a.Now().Before(plainCookiesUntil) {
-		if c, err := r.Cookie(CookieName); err == nil && c.Value != "" {
-			if ends, err := a.Store.SessionExpires(tokenHash(c.Value)); err == nil && !ends.After(plainCookiesUntil) {
-				return c.Value, true
-			}
-		}
-	}
-	return "", false
+	return a.cookie(r, CookieName)
 }
 
 // TokenEnded: the request brings a session token (header or subprotocol,
@@ -561,7 +582,7 @@ func (a *Service) guest(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only now (a name that can be used): taken names do not use it up.
 	if !a.guests.allow(clientip.Of(r, a.TrustForwardedFor), rate.Every(guestEvery), guestBurst) {
-		sendError(w, http.StatusTooManyRequests, "too many guests from your address, try again later")
+		sendError(w, http.StatusTooManyRequests, "too many guest requests, try again later")
 		return
 	}
 	if acc, token, ok := a.newAccount(w, r, store.Account{Name: name, Temporary: true}, true, a.createAccount); ok {
@@ -645,9 +666,9 @@ func (a *Service) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &c) {
 		return
 	}
-	// Names longer than any account's: wrong at once, not counted.
+	// Names longer than any account's: wrong at once, no guess at a name.
 	if utf8.RuneCountInString(c.Name) > maxLoginName {
-		sendError(w, http.StatusUnauthorized, "wrong name or password")
+		a.wrongLogin(w)
 		return
 	}
 	// From other sites: a limit per account (guesses spread over their
@@ -660,6 +681,7 @@ func (a *Service) login(w http.ResponseWriter, r *http.Request) {
 			if full {
 				why = "too many logins from other sites right now, try again later or on the server's own site"
 			}
+			a.RateLimited.Add(1)
 			sendError(w, http.StatusTooManyRequests, why)
 			return
 		}
@@ -677,7 +699,7 @@ func (a *Service) login(w http.ResponseWriter, r *http.Request) {
 		if a.MumbleLogin != nil {
 			sendError(w, http.StatusForbidden, "log in with a Mumble registration on the server's own site")
 		} else {
-			sendError(w, http.StatusUnauthorized, "wrong name or password")
+			a.wrongLogin(w)
 		}
 		return
 	}
@@ -707,7 +729,7 @@ func (a *Service) login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !ok || err != nil || acc.Temporary || acc.PasswordHash == "" {
-		sendError(w, http.StatusUnauthorized, "wrong name or password")
+		a.wrongLogin(w)
 		return
 	}
 	if guarded {
@@ -964,6 +986,7 @@ func (a *Service) limited(w http.ResponseWriter, r *http.Request) bool {
 	if a.allow(r) {
 		return false
 	}
+	a.RateLimited.Add(1)
 	sendError(w, http.StatusTooManyRequests, "too many attempts, try again later")
 	return true
 }

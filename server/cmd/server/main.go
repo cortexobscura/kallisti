@@ -31,6 +31,7 @@ import (
 	"kallisti.chat/server/internal/fedi"
 	"kallisti.chat/server/internal/filelink"
 	"kallisti.chat/server/internal/files"
+	"kallisti.chat/server/internal/metrics"
 	"kallisti.chat/server/internal/mumbled"
 	"kallisti.chat/server/internal/preview"
 	"kallisti.chat/server/internal/push"
@@ -89,18 +90,23 @@ func run() error {
 		return err
 	}
 	warnConfig(cfg, slog.Default())
+	// Bound first: a taken port stops the start before anything is changed.
+	metricsLn, err := listenMetrics(cfg.MetricsListen)
+	if err != nil {
+		return err
+	}
 
 	// A copy before the database is opened: updates migrate it (one-way).
 	if cfg.BackupDir != "" {
 		if path, err := backup.BeforeStart(cfg.DBPath, cfg.BackupDir, cfg.BackupKeep, time.Now()); err != nil {
-			return fmt.Errorf("backup before the start: %w", err)
+			return fmt.Errorf("backup before the start: %w", explainUnwritable(cfg.DBPath, err))
 		} else if path != "" {
 			slog.Info("database backup before the start", "file", path)
 		}
 	}
 	db, err := store.Open(cfg.DBPath)
 	if err != nil {
-		return fmt.Errorf("open database %s: %w", cfg.DBPath, err)
+		return fmt.Errorf("open database %s: %w", cfg.DBPath, explainUnwritable(cfg.DBPath, err))
 	}
 	defer db.Close()
 	if err := db.RenameReactionEmoji(emoji.Normal); err != nil {
@@ -153,6 +159,7 @@ func run() error {
 		Dir:                  cfg.UploadDir,
 		MaxBytes:             cfg.UploadMaxBytes,
 		QuotaBytes:           cfg.UploadQuotaBytes,
+		FreeSpace:            files.FreeSpace,
 		Now:                  time.Now,
 		Redeem:               hub.RedeemUploadToken,
 		RedeemEmoji:          hub.RedeemEmojiToken,
@@ -291,12 +298,14 @@ func run() error {
 	if cfg.BackupDir != "" {
 		go backup.Daily(cfg.DBPath, cfg.BackupDir, cfg.BackupKeep)
 	}
+	uploads, measureUploads := uploadTotal(db, metricsLn != nil)
 	go func() {
 		for range time.Tick(time.Minute) {
 			fileHandler.DeleteUnused()
 			hub.ArchiveIdleThreads()
 			hub.EndDuePolls()
 			cleanup(time.Now())
+			measureUploads()
 			if err := accounts.DeleteExpiredSessions(); err != nil {
 				slog.Error("delete expired sessions", "err", err)
 			}
@@ -359,14 +368,15 @@ func run() error {
 			Library: builtinServer.recordings, Redeem: builtinServer.recordingTokens.Redeem, MayDownload: builtinServer.srv.MayRecord,
 		})
 	}
+	defer serveMetrics(metricsLn, metrics.Handler(serverMetrics(cfg, db, accounts, hub, builtinServer, uploads)))()
 	// /ws goes to the bridge, everything else to the web app.
 	mux.Handle("/", site.New(b, cfg.WebDir, brand))
 
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.ListenPort))
+	ln, err := listen(cfg)
 	if err != nil {
-		return fmt.Errorf("cannot listen on port %d: %w", cfg.ListenPort, err)
+		return err
 	}
-	srv := &http.Server{Handler: nosniff(mux), ReadHeaderTimeout: 10 * time.Second}
+	srv := newWebServer(mux)
 	slog.Info("server running", "listen", ln.Addr().String(), "mumble", upstream,
 		"db", cfg.DBPath, "text_channels", cfg.TextChannels)
 
@@ -392,6 +402,16 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+// listen opens the web listener: on every address, or only on LISTEN_ADDR.
+func listen(cfg config.Config) (net.Listener, error) {
+	addr := net.JoinHostPort(cfg.ListenAddr, strconv.Itoa(cfg.ListenPort))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("cannot listen on %s: %w", addr, err)
+	}
+	return ln, nil
 }
 
 // Push workers, and pushes that may wait for one (more are dropped).

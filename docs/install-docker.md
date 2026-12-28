@@ -47,7 +47,9 @@ docker compose -f deploy/compose.yml up -d --remove-orphans
   own project name (`kallisti`), so it gets a new, empty volume
   (`kallisti_kallisti-data`): when you change from `compose.yml`, copy the
   data over first. The external proxy must set the client's forwarded IP
-  itself. Its certificate is not available to `cert-sync`: Mumble uses the
+  itself, and should close unused connections to Kallisti
+  [in less than 3 minutes](install-binary.md#nginx-or-another-proxy). Its
+  certificate is not available to `cert-sync`: Mumble uses the
   self-signed certificate unless you supply a certificate and key under
   `/data` and set `MUMBLE_CERT_FILE` and `MUMBLE_KEY_FILE` in the Compose
   environment.
@@ -59,7 +61,7 @@ docker compose -f deploy/compose.yml up -d --remove-orphans
 
 For the built-in Mumble server when public port 80 cannot be opened, add
 `deploy/compose.dns01.yml` on top of `deploy/compose.yml` with Docker Compose
-2.24.4 or later (`!override` is required). It builds Caddy 2.11.7 with the
+2.24.4 or later (`!override` is required). It builds Caddy with the
 Cloudflare DNS plugin, obtains the same certificate through
 DNS-01, and keeps HTTPS 443, native Mumble TCP/UDP 64738, WHIP UDP 8189,
 certificate sync, and the `deploy_` volumes. It does not publish HTTP port 80;
@@ -99,14 +101,33 @@ building from the source; updates are then `pull` and `up -d`, without a
 new checkout (only the `deploy/` files and `deploy/.env` are needed):
 
 ```sh
+docker compose -f deploy/compose.yml -f deploy/compose.published.yml pull
 docker compose -f deploy/compose.yml -f deploy/compose.published.yml up -d --remove-orphans
 ```
 
-- `KALLISTI_TAG` in `deploy/.env` picks the version: `latest` (the newest
-  release, the default), a version such as `0.10.1`, or `edge` (the main
-  branch, untested between releases).
+- `KALLISTI_TAG` in `deploy/.env` picks the version of both images: `latest`
+  (the newest release, the default), a version such as `0.16.0`, or `edge`
+  (the main branch, untested between releases). Better name a version: it
+  does not follow new releases by itself.
 - The same file goes on top of `compose.dns01.yml` or
   `compose.behind-proxy.yml`.
+
+To check that an image was built by this repository's workflow, use the
+[GitHub CLI](https://cli.github.com) (2.102.0 or later), logged in with
+`gh auth login`, after `pull` and before `up -d`. Put your version in place
+of `latest`:
+
+```sh
+gh attestation verify oci://ghcr.io/kallisti-chat/kallisti:latest \
+  --repo kallisti-chat/kallisti \
+  --signer-workflow kallisti-chat/kallisti/.github/workflows/image.yml
+```
+
+The same works for `kallisti-cert-sync`. `pull` must end without an error:
+`up -d` builds that image from the source when it is missing.
+
+Images up to 0.16.0 have no attestation, so the check fails for them, and
+for `latest` until a newer release is out.
 
 ## In front of an existing Murmur
 
@@ -146,8 +167,29 @@ PUID=1001
 PGID=100
 ```
 
-The folder must be writable by that user. A named volume belongs to 1000;
-after a change of the ids, `chown -R` its files to the new ones.
+That user must be able to write to the folder and to the database, uploads
+and backups in it, and to read the certificates and keys. Create the folder
+first: Docker makes a missing one as root. Before you change the ids or the
+owner later, stop all services: `cert-sync` reads the ids only when it
+starts.
+
+A named volume needs no `PUID` or `PGID`: leave them out. If you want other
+ids there anyway, give the volume to them, before the first start or after
+a change of the ids. The command below also changes whatever else you mount
+under `/data`: an uploads disk at `/data/uploads` needs the same owner
+anyway; take out other mounts that must keep theirs first. With your own
+compose files after `-f`:
+
+```sh
+docker compose -f deploy/compose.yml stop
+docker compose -f deploy/compose.yml run --rm --no-deps --user 0:0 \
+  --cap-add CHOWN --cap-add DAC_OVERRIDE --entrypoint sh kallisti \
+  -c 'mkdir -p -m 700 /data/backups && chown -R 1001:100 /data'
+```
+
+(`1001:100` are `PUID` and `PGID` from `deploy/.env`; without them it is
+`1000:1000`. The `mkdir` is needed: Docker gives an empty volume back to
+1000.) Then start all services again with `up -d`.
 
 The image includes ffmpeg for video thumbnails and picture previews (about
 110 MB of the image; `MEDIA_PREVIEWS=0` turns them off). It works with the
