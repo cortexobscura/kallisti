@@ -146,15 +146,45 @@ func TestAlike(t *testing.T) {
 
 func TestReserved(t *testing.T) {
 	for _, n := range []string{"admin", "Admin", "ADMIN", "aDmIn", "ADMlN", "adm1n", "ADM\u0406N", "\u0430dmin", "SuperUser", "AdmInIstrator", "Moderator", "m0d",
-		"K\u0430llisti", "KALLISTI", "kaIIisti", "Everyone", "@here", "ＳＥＲＶＥＲ", "system"} {
-		if !Reserved(Looks(n)) {
+		"K\u0430llisti", "KALLISTI", "kaIIisti", "Everyone", "@here", "ＳＥＲＶＥＲ", "system", "staff", "Owner", "r\u043eot",
+		// Decorated.
+		"admin.", "[admin]", "admin ⭐", "a d m i n", "super user", "⭐ [A.D.M.l.N] ⭐", "Super-User", "admin™", "|admin|", "×admin×", "adm|n", "ⓐⓓⓜⓘⓝ ⭐", "ⒶⒹⓂⒾⓃ", "⒜⒟⒨⒤⒩",
+		"admin\u00b4", "\ua78cadmin\ua78c", "a\u20ddd\u20ddmin", "admin ❤️", "*staff*", "~owner~", "root 👑", "root 👨‍👩‍👧‍👦",
+		// Accented, as one character and as a letter with a mark.
+		"\u00e1dmin", "a\u0301dmin", "[\u00c1dm\u00edn]", "[A\u0301dmi\u0301n]", "RO\u00d3T", "ROO\u0301T", "a \u0301d m i n", "\u00c0DMlN", "A\u0300DMlN", "\u0430\u0301dmin", "\u1e69t\u00e4ff ⭐", "a\u0301\u0323\u0302dmin"} {
+		if !Reserved(n) {
 			t.Errorf("%q is not reserved", n)
 		}
 	}
-	for _, n := range []string{"Admiral", "", "Ali", "administer"} {
-		if Reserved(Looks(n)) {
+	for _, n := range []string{"Admiral", "", "Ali", "administer", "⭐", "👑 ✨", "...", "❤️", "|", "admin1", "admin team", "Stafford", "Rooter", "Owen", "Modest", "Herе we go", "Lain ✨", "O'Brien",
+		"Ad\u00e1m", "Ada\u0301m", "\u00d3lafur", "O\u0301lafur", "R\u00fat", "Ru\u0301t", "Zo\u00eb", "Zoe\u0308", "Mod\u00e9", "Mode\u0301", "岩倉 玲音", "ノア", "ラーメン", "हिन्दी", "ที่นี่", "مُحَمَّد", "Администратор", "Ольга", "한국어", "Νίκος", "שלום"} {
+		if Reserved(n) {
 			t.Errorf("%q is reserved", n)
 		}
+	}
+}
+
+func TestBare(t *testing.T) {
+	check := func(a, b string, want bool) {
+		t.Helper()
+		if Alike(Bare(a), Bare(b)) != want || Alike(Bare(b), Bare(a)) != want {
+			t.Errorf("%q %q and %q %q: alike is not %v", a, Bare(a), b, Bare(b), want)
+		}
+	}
+	for _, two := range [][2]string{
+		{"lain", "lain ✨"}, {"lain", "[Lain]"}, {"lain", "l a i n"}, {"lain.", "lain"}, {"lain", "✨ Iain"}, {"la-in", "lain ✨"}, {"lain", "|lain|"}, {"lain", "ⓛⓐⓘⓝ ✨"}, {"lain", "lain\u00b4"},
+		{"玲音", "【玲音】"}, {"हिन्दी", "हिन्दी ⭐"}, {"ノア", "ノア ✨"}, {"⭐", "⭐"}, {"a11", "all!"},
+	} {
+		check(two[0], two[1], true)
+	}
+	for _, two := range [][2]string{
+		// Nothing left of a name matches nothing.
+		{"⭐", "✨"}, {"⭐", ""}, {"...", "👑"}, {"⭐", "lain"}, {"❤️ ❤️", "🐈"},
+		// Marks and letters like punctuation are parts of names.
+		{"émile", "emile"}, {"émile ✨", "emile"}, {"कि", "की"}, {"कि ✨", "क"}, {"นี่", "นี"}, {"ที ⭐", "ที่"}, {"بَ", "بِ"}, {"が ✨", "か"}, {"ノア", "ア"}, {"ラーメン", "ラメン"}, {"မြ", "မ"}, {"й", "и"},
+		{"lain 2", "lain"}, {"lain ✨", "lane"}, {"ali ✨", "all"}, {"Lain Iwakura", "lain"},
+	} {
+		check(two[0], two[1], false)
 	}
 }
 
@@ -174,7 +204,7 @@ func TestLooksAreStable(t *testing.T) {
 				t.Errorf("%U: %q, then %q", r, a, again)
 			}
 		}
-		if strict(looks) != strict(looks[len(looks)-1:]) {
+		if strict(looks[0]) != strict(looks[len(looks)-1]) {
 			t.Errorf("%U: the looks %q differ in more than i and l", r, looks)
 		}
 	}

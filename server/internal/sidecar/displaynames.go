@@ -161,8 +161,7 @@ func (h *Hub) checkDisplayName(acc store.Account, raw string) (name, why string)
 	if name, why = names.Display(raw); why != "" || name == acc.Name {
 		return "", why
 	}
-	looks := names.Looks(name)
-	if names.Reserved(looks) {
+	if names.Reserved(name) {
 		return "", "this name is reserved"
 	}
 	// Accounts that never connected have no registration, Mumble users no
@@ -175,7 +174,7 @@ func (h *Hub) checkDisplayName(acc store.Account, raw string) (name, why string)
 	for _, n := range h.voice.Users() {
 		handles = append(handles, n)
 	}
-	own := names.Key(acc.Name)
+	own, looks := names.Key(acc.Name), names.Looks(name)
 	for _, n := range handles {
 		if names.Key(n) != own && names.Alike(names.Looks(n), looks) {
 			return "", "this is another user's name, or looks like it"

@@ -172,6 +172,7 @@ func TestRefusedDisplayNames(t *testing.T) {
 		"lain", "LAIN", "l\u0430in", "L\u0410IN", "Iain", "I\u0430in", "@lain", "l\u0430in ", "carol", "dave", "guest-1", // others' handles
 		"alice@chat.example.org", "\u0430lice@chat.example.org",
 		"admin", "ADMIN", "aDmIn", "ADMlN", "ADM\u0406N", "SuperUser", "m\u043ed", "Kallisti", "here", // reserved
+		"admin.", "[admin]", "admin ⭐", "a d m i n", "super user", "staff", "owner", "root", "\u00e1dmin", "a\u0301dmin", "[\u00c1dm\u00edn]", "a \u0301d m i n",
 		"la\u200bin", "la\nin", "x\u202ey", strings.Repeat("a", 33), "\u3164", // not a name
 		"Mira Quartz @mira", "Mira Quartz (@mira)", "Mira Quartz \uff20mira", "Mira Quartz \ufe6bmira", "@bob", "zoe@social.example", "e\u0301\u0301\u0301\u0301\u0301",
 	} {

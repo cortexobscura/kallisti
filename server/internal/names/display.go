@@ -53,7 +53,7 @@ func blank(r rune) bool {
 
 // ignorable: shows nothing by itself (Unicode's default ignorables).
 func ignorable(r rune) bool {
-	return unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+	return r >= utf8.RuneSelf && unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }
 
 // Display is a display name as it is kept (NFC, single spaces), and why
@@ -208,18 +208,109 @@ func Alike(a, b []string) bool {
 	return slices.ContainsFunc(a, func(look string) bool { return slices.Contains(b, look) })
 }
 
+// Bare are the Looks of a name, and those of only its letters and digits:
+// names with the same ones differ at most in decoration ("lain ✨",
+// "[lain]", "l a i n"). A name without letters and digits has just its
+// Looks. Marks on letters stay, many scripts need them.
+func Bare(name string) []string {
+	looks := Looks(name)
+	plain, lookalike := letters(name)
+	for _, s := range slices.Compact([]string{plain, lookalike}) {
+		if s == "" || s == name {
+			continue
+		}
+		for _, look := range Looks(s) {
+			if !slices.Contains(looks, look) {
+				looks = append(looks, look)
+			}
+		}
+	}
+	return looks
+}
+
+// letters is a name without its symbols, punctuation and spaces. Some of
+// them look like letters (ⓐ, |) and can be meant as one or as decoration:
+// lookalike has the letters in their place. This goes by the characters as
+// they are: some letters look like punctuation (ノ like a slash).
+func letters(name string) (plain, lookalike string) {
+	var p, l strings.Builder
+	inPlain, inLookalike := false, false // the last base character is there
+	for _, r := range name {
+		switch {
+		case ignorable(r) || unicode.Is(unicode.Me, r): // enclosing marks (a circle) are no part of a letter
+		case unicode.IsMark(r):
+			if inPlain {
+				p.WriteRune(r)
+			}
+			if inLookalike {
+				l.WriteRune(r)
+			}
+		case unicode.IsLetter(r) || unicode.IsNumber(r):
+			p.WriteRune(r)
+			l.WriteRune(r)
+			inPlain, inLookalike = true, true
+		default:
+			look := symbolLook(r)
+			l.WriteString(look)
+			inPlain, inLookalike = false, look != ""
+		}
+	}
+	return p.String(), l.String()
+}
+
+// symbolLook: the letters a symbol looks like.
+func symbolLook(r rune) string {
+	if r < utf8.RuneSelf {
+		return asciiLooks()[r]
+	}
+	return onlyLetters(skeleton(string(r), "I"))
+}
+
+// Most names have only these symbols: looked up once.
+var asciiLooks = sync.OnceValue(func() (out [utf8.RuneSelf]string) {
+	for r := range out {
+		out[r] = onlyLetters(skeleton(string(rune(r)), "I"))
+	}
+	return out
+})
+
+func onlyLetters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+// noMarks is a look without its accents (looks have them apart, as NFKD).
+func noMarks(look string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsMark(r) {
+			return -1
+		}
+		return r
+	}, look)
+}
+
 // Names that would pass for staff, the server or everyone. They are
 // compared more strictly: i and l are the same ("ADMlN").
 var reserved = sync.OnceValue(func() map[string]bool {
 	out := map[string]bool{}
-	for _, n := range []string{"admin", "superuser", "administrator", "moderator", "mod", "system", "server", "kallisti", "everyone", "here"} {
-		out[strict(Looks(n))] = true
+	for _, n := range []string{"admin", "superuser", "administrator", "moderator", "mod", "staff", "owner", "root", "system", "server", "kallisti", "everyone", "here"} {
+		out[strict(Looks(n)[0])] = true
 	}
 	return out
 })
 
 // strict is the same for all looks of a name: they differ only in i and l.
-func strict(looks []string) string { return strings.ReplaceAll(looks[0], "i", "l") }
+func strict(look string) string { return strings.ReplaceAll(look, "i", "l") }
 
-// Reserved: nobody may have a display name with these Looks.
-func Reserved(looks []string) bool { return reserved()[strict(looks)] }
+// Reserved: nobody may have this display name, also not with decoration
+// ("[admin]", "a d m i n") or accents ("ádmin").
+func Reserved(name string) bool {
+	return slices.ContainsFunc(Bare(name), func(look string) bool {
+		// Here also without letters that look like punctuation (ꞌadminꞌ).
+		return reserved()[strict(noMarks(onlyLetters(look)))]
+	})
+}
