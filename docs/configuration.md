@@ -179,8 +179,11 @@ Used unless `MUMBLE_HOST` is set.
 - Push notifications (on by default): users with a password can turn them
   on in Settings. A mention, a reply, `@everyone` (in a channel they may
   read) or a direct message then reaches their browsers and installed apps,
-  but only while they have no open connection (the open app notifies
-  them) and are not in "do not disturb". `@here` sends none. The push says
+  but only while they are not there (the open app notifies them) and not in
+  "do not disturb". They are there while any of their open web sessions had
+  input in the last 10 minutes, a Mumble client is connected, or they are in
+  a voice call; choosing "idle" by hand changes nothing. An idle browser
+  that gets the push shows only that. `@here` sends none. The push says
   who and where, never the message. At most one per user and chat per
   minute (later pings in that minute are dropped). A channel set to
   "Nothing" on a device, and users blocked there, send none to that
