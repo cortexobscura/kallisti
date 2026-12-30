@@ -114,7 +114,7 @@ func TestMembersOnlineAreTold(t *testing.T) {
 	h := membersHub(t)
 	v := h.voice.(*fakeVoice)
 	other := ready(t, h, "other")
-	v.setOnline(map[uint32]OnlineUser{20: {"bob", 7}, 30: {"guest-1", 8}}) // guest accounts are left out
+	v.setOnline(map[uint32]OnlineUser{20: {"bob", 7, false}, 30: {"guest-1", 8, false}}) // guest accounts are left out
 	c := h.Connect()
 	t.Cleanup(c.Close)
 	c.SetIdentity(mumble.Identity{Session: 2, Name: "someone"})
@@ -124,14 +124,14 @@ func TestMembersOnlineAreTold(t *testing.T) {
 	expectOnline(t, other, 20, 7) // the new ready brought the others up to date
 	empty(t, c)
 	// Alice joins, bob leaves; moves change nothing.
-	v.setOnline(map[uint32]OnlineUser{10: {"alice", 9}})
+	v.setOnline(map[uint32]OnlineUser{10: {"alice", 9, false}})
 	h.UserMoved(9, noChannel, 1)
 	expectOnline(t, c, 10, 9)
 	expectOnline(t, c, 20, 0)
 	h.UserMoved(9, 1, 2)
 	empty(t, c)
 	// A new registration is online before it is listed.
-	v.setOnline(map[uint32]OnlineUser{10: {"alice", 9}, 40: {"carol", 5}})
+	v.setOnline(map[uint32]OnlineUser{10: {"alice", 9, false}, 40: {"carol", 5, false}})
 	h.UserChanged(40, "carol")
 	expectOnline(t, c, 40, 5)
 	if m := next(t, c); m["type"] != "member" || m["id"] != float64(40) {

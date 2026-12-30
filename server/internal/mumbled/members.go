@@ -39,6 +39,7 @@ func (s *Server) Pictures() map[uint32]bool {
 type OnlineUser struct {
 	Name    string
 	Session uint32 // its voice session, else its oldest (see textonly.go)
+	Here    bool   // in a Mumble client or a voice call (on any session)
 }
 
 // Online: the connected registered users but SuperUser, by id, in any
@@ -52,9 +53,13 @@ func (s *Server) Online() map[uint32]OnlineUser {
 		if !u.Registered || u.UserID == 0 {
 			continue
 		}
-		if o, ok := out[u.UserID]; !ok || s.state.Users[o.Session].textOnly() && (!u.textOnly() || u.Session < o.Session) {
-			out[u.UserID] = OnlineUser{u.Name, u.Session}
+		o, ok := out[u.UserID]
+		if !ok || s.state.Users[o.Session].textOnly() && (!u.textOnly() || u.Session < o.Session) {
+			o.Name, o.Session = u.Name, u.Session
 		}
+		c := s.clients[u.Session]
+		o.Here = o.Here || c != nil && !c.web || s.inVoiceLocked(u)
+		out[u.UserID] = o
 	}
 	return out
 }

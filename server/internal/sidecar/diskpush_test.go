@@ -68,7 +68,7 @@ func TestDiskPushTo(t *testing.T) {
 		check(what, want...)
 	}
 	// bob is online in a Mumble client only, mod in the web app too.
-	v.setOnline(map[uint32]OnlineUser{10: {"mod", 1}, 20: {"bob", 2}})
+	v.setOnline(map[uint32]OnlineUser{10: {"mod", 1, false}, 20: {"bob", 2, false}})
 	v.admins = []uint32{10, 20, 40}
 	full("admins not in the web app", "alice", "bob")
 	h.store.SetUserStatus(40, store.UserStatus{Status: "dnd"})

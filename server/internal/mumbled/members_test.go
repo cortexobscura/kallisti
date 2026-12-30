@@ -71,7 +71,7 @@ func TestNewUsersAreOnlineWhenReported(t *testing.T) {
 	expectEvent(t, events, fmt.Sprint(bobReg.ID, " Bob true"))
 	dial(t, addr, "guest") // guests are not listed
 	superUser(t, addr)     // nor SuperUser
-	want := map[uint32]OnlineUser{aliceID: {"alice", alice.session}, bobReg.ID: {"Bob", bob.session}}
+	want := map[uint32]OnlineUser{aliceID: {"alice", alice.session, true}, bobReg.ID: {"Bob", bob.session, true}}
 	if got := s.Online(); !maps.Equal(got, want) {
 		t.Fatalf("online %v, want %v", got, want)
 	}
@@ -116,5 +116,48 @@ func TestRolesOfOfflineUsersChange(t *testing.T) {
 	}
 	if admins, mods := s.Roles(); len(admins) != 1 || admins[0] != id || len(mods) != 1 || mods[0] != id {
 		t.Fatalf("roles %v %v", admins, mods)
+	}
+}
+
+// Here: a Mumble client or a voice call on any session; a web session in
+// the lobby or text-only is neither.
+func TestOnlineTellsWhoIsHere(t *testing.T) {
+	s, addr, general := lobbyServer(t)
+	here := func() bool {
+		t.Helper()
+		online := s.Online()
+		if len(online) != 1 {
+			t.Fatalf("online %v", online)
+		}
+		for _, u := range online {
+			return u.Here
+		}
+		return false
+	}
+	tab := aliceTab(t, s, "203.0.113.1")
+	if here() {
+		t.Fatal("a tab in the lobby")
+	}
+	call := aliceTab(t, s, "203.0.113.1")
+	call.sync()
+	if here() {
+		t.Fatal("two tabs, one text-only")
+	}
+	call.move(call.session, general)
+	call.waitForMove(call.session, general)
+	if !here() {
+		t.Fatal("in a call in one of two tabs")
+	}
+	call.move(call.session, 0)
+	call.waitForMove(call.session, 0)
+	if here() {
+		t.Fatal("out of the call")
+	}
+	// A Mumble client takes voice, wherever it is.
+	client := dialAs(t, addr, dialOpts{name: "alice", password: "pw"})
+	client.sync()
+	tab.sync()
+	if !here() {
+		t.Fatal("a Mumble client in the lobby, with idle tabs")
 	}
 }

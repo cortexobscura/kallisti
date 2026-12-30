@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"kallisti.chat/server/internal/mumble"
 	"kallisti.chat/server/internal/names"
@@ -12,10 +13,16 @@ import (
 )
 
 // Web Push (built-in server): a message that pings a registered user who
-// is not connected goes to its browsers (see package push): a mention by
-// name, a reply to it (unless no_ping), @everyone in a chat it may read,
-// or a direct message. Not @here: that is for who is there. Not in do not
-// disturb. Connected users get none: the open app notifies them.
+// is not there goes to its browsers (see package push): a mention by name,
+// a reply to it (unless no_ping), @everyone in a chat it may read, or a
+// direct message. Not @here: that is for who is there. Not in do not
+// disturb. Users who are there get none: the open app notifies them.
+//
+// There: any web session with input lately (its away flag; the chosen
+// status does not count), a Mumble client, or a voice call. An open page of
+// a user who is away gets the message too and would notify as well: it
+// waits to hear that its own browser got the push (pushed), and notifies by
+// itself when it does not.
 
 // A message that pings nobody goes to the devices that have its chat on
 // "All messages" (see store.PushSubscription), with the same limits.
@@ -42,11 +49,11 @@ func answers(m store.Message, key string) bool {
 	return r != nil && !m.NoPing && !r.Webhook && r.Author != "" && names.Key(r.Author) == key
 }
 
-// pushTarget is a pinged user: connected, in do not disturb, banned, and
-// whether it may read the chat.
-type pushTarget struct{ online, dnd, banned, mayRead bool }
+// pushTarget is a pinged user: there (see awayUsers and OnlineUser.Here),
+// in do not disturb, banned, and whether it may read the chat.
+type pushTarget struct{ there, dnd, banned, mayRead bool }
 
-func wantsPush(t pushTarget) bool { return t.mayRead && !t.online && !t.dnd && !t.banned }
+func wantsPush(t pushTarget) bool { return t.mayRead && !t.there && !t.dnd && !t.banned }
 
 // pushBody is the push text: who, and where; never the message.
 func pushBody(m store.Message, direct, ping bool, where string) string {
@@ -99,6 +106,37 @@ func (h *Hub) where(c chat) string {
 	return "a voice channel chat"
 }
 
+// awayUsers are the registered users with a web session, and whether all of
+// those are away.
+func (h *Hub) awayUsers() map[uint32]bool {
+	out := map[uint32]bool{}
+	h.eachReady(func(c *Conn, id mumble.Identity) {
+		if !id.Registered {
+			return
+		}
+		c.mu.Lock()
+		away := c.away
+		c.mu.Unlock()
+		others, seen := out[id.UserID]
+		out[id.UserID] = away && (others || !seen)
+	})
+	return out
+}
+
+// pushed tells a user's pages that a browser (its push endpoint) got the
+// push for a message.
+func (h *Hub) pushed(user uint32, message int64, endpoint string) {
+	h.eachReady(func(c *Conn, id mumble.Identity) {
+		if id.Registered && id.UserID == user {
+			c.send(struct {
+				Type     string `json:"type"`
+				Message  int64  `json:"message"`
+				Endpoint string `json:"endpoint"`
+			}{"pushed", message, endpoint})
+		}
+	})
+}
+
 // pushFor sends the pushes for a new message (Push sends them on its own
 // time).
 func (h *Hub) pushFor(c chat, m store.Message) {
@@ -132,6 +170,7 @@ func (h *Hub) pushFor(c chat, m store.Message) {
 		wantsAll[name] = true
 	}
 	online, where := h.voice.Online(), h.where(c)
+	away := sync.OnceValue(h.awayUsers) // only if somebody connected may get one
 	note := push.Note{Channel: c.id, Parent: c.parent, Author: m.Author, URL: fmt.Sprintf("/channels/%d/%d", c.id, m.ID)}
 	for _, name := range subscribed {
 		// What needs no lookup first: most names are neither pinged nor
@@ -144,10 +183,11 @@ func (h *Hub) pushFor(c chat, m store.Message) {
 		if !ok || own(m, name, user) {
 			continue
 		}
-		_, on := online[user]
-		t := pushTarget{online: on}
-		t.banned = !on && h.voice.UserBanned(user)
-		t.mayRead = !on && !t.banned && h.userMay(user, c)
+		// A web session not ready yet is no away one: it just connected.
+		session, on := online[user]
+		t := pushTarget{there: on && (session.Here || !away()[user])}
+		t.banned = !t.there && h.voice.UserBanned(user)
+		t.mayRead = !t.there && !t.banned && h.userMay(user, c)
 		if t.mayRead {
 			st, err := h.store.UserStatus(user)
 			if err != nil {
@@ -163,6 +203,9 @@ func (h *Hub) pushFor(c chat, m store.Message) {
 			n.Allowed = func() bool {
 				u, ok := h.PushUser(name)
 				return ok && u == user && !h.voice.UserBanned(user) && h.userMay(user, c)
+			}
+			if on {
+				n.Sent = func(endpoint string) { h.pushed(user, m.ID, endpoint) }
 			}
 			h.Push(name, n)
 		}

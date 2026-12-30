@@ -14,9 +14,14 @@ func (s *Server) Counts() (online, voice int) {
 		if u.Registered {
 			seen[u.UserID] = true
 		}
-		if !u.textOnly() && !s.state.mirror(u.Channel) && (u.Channel != 0 || s.state.Has(u, 0, Speak)) {
+		if s.inVoiceLocked(u) {
 			voice++
 		}
 	}
 	return online, voice
+}
+
+// inVoiceLocked: the session is in a voice channel (see Counts).
+func (s *Server) inVoiceLocked(u *User) bool {
+	return !u.textOnly() && !s.state.mirror(u.Channel) && (u.Channel != 0 || s.state.Has(u, 0, Speak))
 }

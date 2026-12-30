@@ -50,11 +50,14 @@ type Note struct {
 	Parent  int64       `json:"-"`
 	Author  string      `json:"-"`
 	Allowed func() bool `json:"-"`
-	Body    string      `json:"body"`
-	URL     string      `json:"url"`
-	Tag     string      `json:"tag"`
-	Title   string      `json:"title,omitempty"`
-	Icon    string      `json:"icon,omitempty"`
+	// Sent hears each browser (its endpoint) whose push service took the
+	// push (nil: nobody asks), from a worker.
+	Sent  func(endpoint string) `json:"-"`
+	Body  string                `json:"body"`
+	URL   string                `json:"url"`
+	Tag   string                `json:"tag"`
+	Title string                `json:"title,omitempty"`
+	Icon  string                `json:"icon,omitempty"`
 }
 
 // Sender delivers an encrypted push; status is the push service's answer.
@@ -224,6 +227,8 @@ func (s *Service) deliver(ctx context.Context, name string, n Note) {
 			}
 		case status >= 300:
 			slog.Warn("push refused", "status", status, "service", host(sub.Endpoint))
+		case n.Sent != nil:
+			n.Sent(sub.Endpoint)
 		}
 	}
 }

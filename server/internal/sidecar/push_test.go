@@ -86,7 +86,7 @@ func TestWantsPush(t *testing.T) {
 		want bool
 	}{
 		{pushTarget{mayRead: true}, true},
-		{pushTarget{mayRead: true, online: true}, false}, // the app tells it
+		{pushTarget{mayRead: true, there: true}, false}, // the app tells it
 		{pushTarget{mayRead: true, dnd: true}, false},
 		{pushTarget{mayRead: true, banned: true}, false},
 		{pushTarget{}, false},
@@ -105,7 +105,7 @@ func pushHub(t *testing.T) (*Hub, *fakeVoice, *Conn, *Conn, func() []string) {
 	t.Helper()
 	h, v, _ := privateHub(t)
 	v.names = map[uint32]string{10: "mod", 20: "bob", 30: "carol", 40: "alice"}
-	v.online = map[uint32]OnlineUser{10: {"mod", 1}, 30: {"carol", 3}}
+	v.online = map[uint32]OnlineUser{10: {"mod", 1, false}, 30: {"carol", 3, false}}
 	for i, name := range []string{"bob", "alice", "mod"} {
 		acc, err := h.store.CreateAccount(store.Account{Name: name, PasswordHash: "h", CertPEM: []byte("c"), KeyPEM: []byte("k")}, clock, "")
 		if err != nil {
@@ -217,10 +217,10 @@ func TestPushes(t *testing.T) {
 	url := post(t, h, mod, general, `"text":"@alice @bob @carol hi"`)
 	check("mentions", "alice: Mention in #general from mod "+url, "bob: Mention in #general from mod "+url)
 
-	v.setOnline(map[uint32]OnlineUser{10: {"mod", 1}, 30: {"carol", 3}, 20: {"bob", 2}})
+	v.setOnline(map[uint32]OnlineUser{10: {"mod", 1, false}, 30: {"carol", 3, false}, 20: {"bob", 2, false}})
 	url = post(t, h, mod, general, `"text":"@alice @bob again"`)
 	check("connected users get none", "alice: Mention in #general from mod "+url)
-	v.setOnline(map[uint32]OnlineUser{10: {"mod", 1}, 30: {"carol", 3}})
+	v.setOnline(map[uint32]OnlineUser{10: {"mod", 1, false}, 30: {"carol", 3, false}})
 
 	h.store.SetUserStatus(40, store.UserStatus{Status: "dnd"})
 	post(t, h, mod, general, `"text":"@alice dnd?"`)

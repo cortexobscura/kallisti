@@ -133,7 +133,7 @@ type Voice interface {
 	Bio(user uint32) string
 	Pictures() map[uint32]bool
 	// Online: the connected registered users but SuperUser, by id, in any
-	// channel.
+	// channel, and whether they are there without a web session's word.
 	Online() map[uint32]OnlineUser
 	// MumbleClient is who the session is (also a web session's), and
 	// whether it is a Mumble client (not a web client).
@@ -262,10 +262,13 @@ type Speaker struct {
 	Name string `json:"name"`
 }
 
-// OnlineUser is a connected registered user (see Voice.Online).
+// OnlineUser is a connected registered user (see Voice.Online). Here: in a
+// Mumble client (which never says that it is away) or a voice call, on any
+// of its sessions.
 type OnlineUser struct {
 	Name    string
 	Session uint32
+	Here    bool
 }
 
 // MumbleUser is who a Mumble client is (see Voice.MumbleClient).

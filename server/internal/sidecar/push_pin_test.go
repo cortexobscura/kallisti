@@ -41,7 +41,7 @@ func pushUsersHub(tb testing.TB, users map[string]uint32, all map[string]bool) (
 	v := &fakeVoice{hidden: map[uint32]bool{101: true}, members: map[uint32]bool{}}
 	h.SetVoice(v, "")
 	v.names = map[uint32]string{}
-	v.online = map[uint32]OnlineUser{10: {"mod", 1}}
+	v.online = map[uint32]OnlineUser{10: {"mod", 1, false}}
 	general := h.channels[0].ID
 	for _, name := range slices.Sorted(maps.Keys(users)) {
 		v.names[users[name]] = name

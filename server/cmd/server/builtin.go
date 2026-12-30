@@ -337,7 +337,7 @@ func (v voiceServer) MumbleClient(session uint32) (sidecar.MumbleUser, bool) {
 func (v voiceServer) Online() map[uint32]sidecar.OnlineUser {
 	out := map[uint32]sidecar.OnlineUser{}
 	for id, u := range v.Server.Online() {
-		out[id] = sidecar.OnlineUser{Name: u.Name, Session: u.Session}
+		out[id] = sidecar.OnlineUser(u)
 	}
 	return out
 }
