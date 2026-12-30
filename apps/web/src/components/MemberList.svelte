@@ -10,6 +10,7 @@
   import Badge from "./Badge.svelte";
   import Emoji from "./Emoji.svelte";
   import RoleTag from "./RoleTag.svelte";
+  import { shownNamesFor } from "../lib/displayNames";
   import { t } from "../lib/i18n.svelte";
 
   let {
@@ -62,6 +63,8 @@
     collapsed?: readonly string[];
     onToggleGroup?: (key: string) => void;
   } = $props();
+  const names = shownNamesFor();
+  const sorted = (users: User[], more: OnlineMember[] = []) => own(onlineRows(users, more, names().of));
   const shut = (key: string) => collapsed.includes(key);
   // This server's friends show only in the Friends group.
   const friendIds = $derived(new Set(friends.filter((r) => r.friend.origin === friendsHere).map((r) => r.friend.user)));
@@ -69,13 +72,13 @@
 </script>
 
 <!-- Offline users: faded, no status (Discord hides their custom one). -->
-{#snippet row(name: string, role: Tag | null, status: UserStatus | null, speaking: boolean, onMenu: (e: MouseEvent) => void)}
+{#snippet row(name: string, id: number | null, role: Tag | null, status: UserStatus | null, speaking: boolean, onMenu: (e: MouseEvent) => void)}
   <li>
     <button class="hover-row" class:offline={!status} onclick={onMenu} oncontextmenu={onMenu}>
       <Avatar {name} size={32} status={status?.presence} {speaking} registered={!status} />
       <span class="who">
         <span class="line">
-          <span class="ellipsis"><UserName {name} /></span>
+          <span class="ellipsis"><UserName {name} {id} /></span>
           <RoleTag {role} />
         </span>
         {#if status?.custom}
@@ -111,13 +114,13 @@
       {#each list as r (readerRow(r).key)}
         {#if "user" in r}
           {@const user = r.user}
-          {@render row(user.name, roleOf(user), statusOf(user.session), speaking.has(user.session), (e) => onUserMenu(user.session, e))}
+          {@render row(user.name, user.userId, roleOf(user), statusOf(user.session), speaking.has(user.session), (e) => onUserMenu(user.session, e))}
         {:else if "member" in r}
           {@const p = r.member}
-          {@render row(p.name, roleOf({ userId: p.id }), statusOf(p.session), false, (e) => onMemberMenu(p.id, e))}
+          {@render row(p.name, p.id, roleOf({ userId: p.id }), statusOf(p.session), false, (e) => onMemberMenu(p.id, e))}
         {:else}
           {@const p = r.offline}
-          {@render row(p.name, roleOf({ userId: p.id }), null, false, (e) => onMemberMenu(p.id, e))}
+          {@render row(p.name, p.id, roleOf({ userId: p.id }), null, false, (e) => onMemberMenu(p.id, e))}
         {/if}
       {/each}
     </ul>
@@ -138,7 +141,7 @@
             <button class="hover-row" class:offline={!r.online} onclick={(e) => onFriend(r, e)} oncontextmenu={(e) => onFriend(r, e)}>
               <Avatar name={r.friend.name} size={32} status={r.online ? "online" : undefined} registered={!r.online} />
               <span class="who">
-                <span class="line"><span class="ellipsis"><UserName name={r.friend.name} /></span></span>
+                <span class="line"><span class="ellipsis">{#if elsewhere}<UserName name={r.friend.name} shown={r.shown} />{:else}<UserName name={r.friend.name} id={r.friend.user} />{/if}</span></span>
                 {#if where}<span class="custom ellipsis">{where}</span>{/if}
               </span>
             </button>
@@ -152,13 +155,13 @@
 <aside aria-label={t("sidebar.members")} {inert}>
   {@render friendRows()}
   {#if readers}
-    {#if voiceFirst}{@render rows("here", t("sidebar.inChannel", { channel: channelName }), own(onlineRows(here, [])))}{/if}
+    {#if voiceFirst}{@render rows("here", t("sidebar.inChannel", { channel: channelName }), sorted(here))}{/if}
     {#each readers as g (g.title)}
       {@render rows(`readers ${g.title}`, readerGroupLabel(g.title), own(g.rows))}
     {/each}
   {:else}
-    {@render rows("here", t("sidebar.inChannel", { channel: channelName }), own(onlineRows(here, [])))}
-    {@render rows("online", t("sidebar.online"), own(onlineRows(elsewhere, hidden)))}
+    {@render rows("here", t("sidebar.inChannel", { channel: channelName }), sorted(here))}
+    {@render rows("online", t("sidebar.online"), sorted(elsewhere, hidden))}
     {@render rows("offline", t("sidebar.offline"), own(offline.map((p) => ({ offline: p }))))}
   {/if}
 </aside>

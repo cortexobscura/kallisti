@@ -555,7 +555,7 @@
     // A lost connection tells nothing (its last state is old).
     const view = (origin: string, c: Connection | null, name: string): FriendServer[] =>
       c && !c.closed
-        ? [{ origin, name, online: c.text.online, users: c.state.users, voiceName: (id) => (id === 0 ? null : (c.state.channels[id]?.name ?? null)) }]
+        ? [{ origin, name, online: c.text.online, users: c.state.users, voiceName: (id) => (id === 0 ? null : (c.state.channels[id]?.name ?? null)), displayNames: c.text.displayNames }]
         : [];
     return friendPresence(friends.list, [
       ...(homeFriends ? view(homeOrigin(), connection, railServers[0]?.name ?? t("client.homeServer")) : []),

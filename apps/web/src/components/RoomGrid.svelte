@@ -3,6 +3,8 @@
   import Icon from "./Icon.svelte";
   import { roomColumns, type RoomTile } from "../lib/stream/roomGrid";
   import { nextTurn } from "../lib/stream/orientation";
+  import UserName from "./UserName.svelte";
+  import { nameText, shownNamesFor } from "../lib/displayNames";
   import { t } from "../lib/i18n.svelte";
 
   // The call in our voice channel (see lib/stream/roomGrid): a tile per
@@ -36,6 +38,8 @@
     onCamera: () => void;
     onLeave: () => void;
   } = $props();
+  const names = shownNamesFor();
+  const nameOf = (tile: RoomTile) => nameText(names().of(tile.id ?? null, tile.name));
 
   let width = $state(0);
   // Turned by us (see orientation), by camera; for this view only.
@@ -58,7 +62,7 @@
       <div class="tile" class:speaking={speaking.has(tile.session)}>
         {#if tile.camera !== null && watching.includes(tile.camera)}
           {@const turn = turns[tile.camera] ?? 0}
-          <canvas use:canvasOf={tile.camera} aria-label={tile.name} class:turned={turn !== 0} class:quarter={turn % 180 !== 0} style:--turn="{turn}deg"></canvas>
+          <canvas use:canvasOf={tile.camera} aria-label={nameOf(tile)} class:turned={turn !== 0} class:quarter={turn % 180 !== 0} style:--turn="{turn}deg"></canvas>
           <button type="button" class="turn" onclick={() => (turns[tile.camera!] = nextTurn(turn))} title={t("media.turnPicture")}>
             <Icon name="rotate" size={16} /><span class="sr-only">{t("media.turnPicture")}</span>
           </button>
@@ -70,7 +74,7 @@
         {/if}
         <span class="name">
           {#if tile.muted}<span class="muted" title={t("media.micOff")}><Icon name="mic" off size={14} /><span class="sr-only">{t("media.micOff")}</span></span>{/if}
-          <span class="ellipsis">{tile.name}</span>
+          <span class="ellipsis"><UserName name={tile.name} id={tile.id} /></span>
         </span>
       </div>
     {:else}

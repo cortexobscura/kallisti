@@ -1,4 +1,5 @@
 import type { Members, Online } from "./members";
+import { shownNames, type DisplayNames, type ShownName } from "./displayNames";
 
 // A friend is an account on one server (this one or another): its origin,
 // its registered user id there, and the name last seen. The same person on
@@ -40,8 +41,10 @@ export type FriendServer = {
   online: Online;
   users: Readonly<Record<number, { channelId: number }>>;
   voiceName: (id: number) => string | null;
+  displayNames?: DisplayNames | null;
 };
-export type FriendRow = { friend: Friend; server: string | null; online: boolean; voice: string | null };
+// shown: how that server shows them, if it has display names.
+export type FriendRow = { friend: Friend; server: string | null; online: boolean; voice: string | null; shown?: ShownName };
 
 // Where friends are, from the servers the user is connected to (nothing
 // else: no server tells another). Online ones first, each group in the
@@ -51,7 +54,13 @@ export const friendPresence = (list: readonly Friend[], servers: readonly Friend
     const s = servers.find((x) => x.origin === friend.origin);
     const session = s?.online[friend.user];
     const channel = session === undefined ? undefined : s!.users[session]?.channelId;
-    return { friend, server: s?.name ?? null, online: session !== undefined, voice: channel === undefined ? null : s!.voiceName(channel) };
+    return {
+      friend,
+      ...(s?.displayNames && { shown: shownNames(s.displayNames, {}, []).of(friend.user, friend.name) }),
+      server: s?.name ?? null,
+      online: session !== undefined,
+      voice: channel === undefined ? null : s!.voiceName(channel),
+    };
   });
   return [...rows.filter((r) => r.online), ...rows.filter((r) => !r.online)];
 };

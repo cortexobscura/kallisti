@@ -5,6 +5,8 @@
   import { formatTimestamp } from "../lib/chat";
   import { around } from "../lib/i18n";
   import { settings } from "../lib/settings.svelte";
+  import { authorOf } from "../lib/displayNames";
+  import UserName from "./UserName.svelte";
   import Avatar from "./Avatar.svelte";
   import { i18n, t } from "../lib/i18n.svelte";
 
@@ -47,7 +49,7 @@
 <!-- "<author> in <where> · <time>": the author bold. -->
 {#snippet meta(m: TextMessage)}
   {@const [before, after] = around(t("chat.searchResultMeta", { where: where(m), time: formatTimestamp(m.at, now, i18n.locale, settings.value.timeFormat) }), "author")}
-  {before}<strong>{m.author}</strong>{after}
+  {before}<strong><UserName name={m.author} id={authorOf(m)} wrap /></strong>{after}
 {/snippet}
 
 <aside class="search" aria-label={shownLabel} {inert}>

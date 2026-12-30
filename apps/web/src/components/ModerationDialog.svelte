@@ -4,6 +4,7 @@
   import CategoryDialog from "./CategoryDialog.svelte";
   import { serverGroupTitles, serverSections, type ServerSectionId } from "../lib/serverSettingsSections";
   import { around } from "../lib/i18n";
+  import { nameText, shownNamesFor } from "../lib/displayNames";
   import { i18n, t } from "../lib/i18n.svelte";
   import type { Key } from "../i18n/en";
   import type { CaptchaLevel } from "../lib/captcha";
@@ -39,6 +40,7 @@
   import RegistrationSettings from "./RegistrationSettings.svelte";
   import type { Invite } from "../lib/invites";
   import type { QualityLimits } from "../lib/textChannels";
+  import UserName from "./UserName.svelte";
   import SaveStatus from "./SaveStatus.svelte";
 
   // Server settings for moderators and admins: the ban list, the custom
@@ -167,6 +169,7 @@
     // Phones: a list of categories, each its own page (see CategoryDialog).
     phone?: boolean;
   } = $props();
+  const names = shownNamesFor();
 
   // The categories this user may see (see CategoryDialog), and the one open.
   const sections = $derived(
@@ -629,7 +632,7 @@
         {#each registered as user (user.userId)}
           <li>
             <div class="what">
-              <strong>{user.name}</strong>
+              <strong><UserName name={user.name} id={user.userId} both wrap /></strong>
               <span class="detail">#{user.userId}{confirming === user.userId ? ` · ${t("admin.userDeleteNote")}` : ""}</span>
             </div>
             {#if mayDelete(user.userId)}
@@ -660,7 +663,7 @@
               <div class="recovery">
                 <input readonly value={recovery.link} aria-label={t("admin.recoveryLink")} onfocus={(e) => e.currentTarget.select()} />
                 <button type="button" onclick={copyRecovery}>{recovery.copied ? t("common.copied") : t("admin.copyLink")}</button>
-                <p class="note">{t("admin.recoveryLinkNote", { name: user.name })}</p>
+                <p class="note">{t("admin.recoveryLinkNote", { name: nameText(names().of(user.userId, user.name), true) })}</p>
               </div>
             {/if}
           </li>

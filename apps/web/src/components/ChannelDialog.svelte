@@ -4,6 +4,7 @@
   import type { ListenOnly, Speaker } from "../lib/listenOnly";
   import { SLOW_MODES, slowModeLabel } from "../lib/slowMode";
   import { around } from "../lib/i18n";
+  import { nameText, shownNamesFor } from "../lib/displayNames";
   import { t } from "../lib/i18n.svelte";
   import { busyLabel } from "../lib/saveFeedback";
   import { createSave } from "../lib/saveFeedback.svelte";
@@ -30,6 +31,9 @@
     }) => Promise<void>;
     onClose: () => void;
   } = $props();
+  // With the handle: these rights go to a person.
+  const names = shownNamesFor();
+  const named = (s: Speaker) => nameText(names().of(s.id, s.name), true);
 
   let dialog: HTMLDialogElement | undefined = $state();
   // The fields start from the form; the dialog is made anew for each one.
@@ -168,8 +172,8 @@
               <ul>
                 {#each speakers as s (s.id)}
                   <li>
-                    {s.name}
-                    <button type="button" aria-label={t("admin.removeNamed", { name: s.name })} onclick={() => (speakers = speakers.filter((x) => x.id !== s.id))}>×</button>
+                    {named(s)}
+                    <button type="button" aria-label={t("admin.removeNamed", { name: named(s) })} onclick={() => (speakers = speakers.filter((x) => x.id !== s.id))}>×</button>
                   </li>
                 {/each}
               </ul>
@@ -177,7 +181,7 @@
             {#if addable.length}
               <select aria-label={t(words.add)} value="" onchange={addSpeaker}>
                 <option value="" disabled>{t("admin.addSpeakerOption")}</option>
-                {#each addable as u (u.id)}<option value={String(u.id)}>{u.name}</option>{/each}
+                {#each addable as u (u.id)}<option value={String(u.id)}>{named(u)}</option>{/each}
               </select>
             {:else if !speakers.length}
               <p class="note">{t(words.nobody)}</p>

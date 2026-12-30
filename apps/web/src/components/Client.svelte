@@ -76,6 +76,7 @@
   import { parseSearch, type SearchPlace } from "../lib/search";
   import { iconHref, showIcons } from "../lib/serverLogo";
   import { directChatWith, toChatMessage, type DisplayMessage, type Peer, type TextMessage, type UserTarget } from "../lib/textChannels";
+  import { nameText, setShownNames, shownAuthor, shownNames } from "../lib/displayNames";
   import { hiddenMembers, offlineMembers, pictureNames, readerGroups } from "../lib/members";
   import { adminAction, badgeOf, mayDeleteUser, moderatorAction, myUserId, roleOf } from "../lib/roles";
   import { loginAction, mayChangeGuests, mayWrite, readOnlyNote } from "../lib/guests";
@@ -115,6 +116,7 @@
   import { textGroups, textOrder } from "../lib/categories";
   import { befriendable, type FriendRow } from "../lib/friends";
   import { collapsedMemberGroups } from "../lib/settings.svelte";
+  import UserName from "./UserName.svelte";
   import FriendMenu from "./FriendMenu.svelte";
   import { keepShown, moveOwn, ownView, pruned, shownBeside, toggleHidden, voiceBeside, type ChannelList, type ListKind } from "../lib/channelList";
   import { forgetPref, isMuted, mutedIds, notifies, prefOf, pushLists, setThreadPref, withoutMuted, withParents, type ChannelPref } from "../lib/channelPrefs";
@@ -547,6 +549,11 @@
       id === null ? undefined : (sticker: number, reply?: number, noPing?: boolean) => connection.sendConfirmed(id, "", crypto.randomUUID(), [], reply, noPing, sticker),
     onPoll: id === null || !text.polls ? undefined : (poll: PollBody, nonce: string) => connection.sendConfirmed(id, "", nonce, [], undefined, undefined, undefined, poll),
   });
+  // A direct chat's partner in its title.
+  const titled = (id: number | null, name: string) => {
+    const person = names.of(id, name);
+    return { title: nameText(person), person };
+  };
   const pane = $derived.by(() => {
     if (view.kind === "text")
       return {
@@ -581,7 +588,7 @@
     if (storedDirect !== null)
       return {
         // The partner's current name (renames reach text.directs).
-        title: (directChatId !== null && text.directs[directChatId]?.name) || dm.name,
+        ...titled(storedDirect, (directChatId !== null && text.directs[directChatId]?.name) || dm.name),
         kind: "dm" as const,
         stored: true,
         messages: textChat,
@@ -591,7 +598,7 @@
         onClose: () => show({ kind: "voice" }),
       } satisfies Partial<ComponentProps<typeof ChatPane>>;
     return {
-      title: dm.name,
+      ...titled(dm.userId ?? null, dm.name),
       kind: "dm" as const,
       messages: privateMessagesWith(server, dm.name),
       welcomeText: "",
@@ -631,7 +638,7 @@
   const reaches = (channel: number, shout: boolean) => voiceOn && channel !== TEXT_ONLY && mayReach(server.channelPermissions[channel], shout);
   const whisperName = $derived.by(() => {
     const w = connection.whisper;
-    return !w ? null : "session" in w ? (server.users[w.session]?.name ?? null) : (server.channels[w.channel]?.name ?? null);
+    return !w ? null : "session" in w ? shownOfSession(w.session) : (server.channels[w.channel]?.name ?? null);
   });
   // A deafened user hears no whisper: the bar says so.
   const whisperDeaf = $derived.by(() => {
@@ -823,6 +830,26 @@
   // The stickers with absolute image URLs (see lib/stickers).
   const stickers = $derived(text.stickers.map((s) => ({ ...s, url: connection.httpBase + s.url })));
   setCustomEmoji(() => customEmoji);
+  // How people are shown (see lib/displayNames). Own deriveds, and the same
+  // list while the guests are: each name drawn follows them.
+  const displayNames = $derived(text.displayNames);
+  // Online guest accounts are no members, but have an id; as text, so that
+  // it changes only with them.
+  const unlisted = $derived(
+    displayNames && Object.keys(displayNames).length
+      ? users.flatMap((u) => (u.userId === null || u.userId in text.members ? [] : [`${u.userId} ${u.name}`])).sort().join("\n")
+      : "",
+  );
+  const handles = $derived(!unlisted ? text.members : { ...text.members, ...Object.fromEntries(unlisted.split("\n").map((l) => [parseInt(l), l.slice(l.indexOf(" ") + 1)])) });
+  const keepGuests = keepNames();
+  const guests = $derived.by(() => {
+    if (!displayNames || !Object.keys(displayNames).length) return keepGuests([]);
+    const stored = [text.messages[chatId ?? -1], text.messages[threadId ?? -1], text.pins[chatId ?? -1], text.search?.messages];
+    const authors = stored.flatMap((ms) => (ms ?? []).flatMap((m) => (m.authorId === undefined && !m.webhook ? [m.author] : [])));
+    return keepGuests([...new Set([...users.flatMap((u) => (u.userId === null ? [u.name] : [])), ...authors])].sort());
+  });
+  const names = $derived(shownNames(displayNames, handles, guests));
+  setShownNames(() => names);
   const textId = $derived(view.kind === "text" ? view.id : null);
   // A voice channel's stored chat (built-in server): the channel that holds
   // it, once the server told us. Not for the lobby.
@@ -1119,7 +1146,7 @@
     }),
   );
   const typingIn = (id: number | null) =>
-    id === null ? [] : typingNames(typers, id, typingNow, me?.name ?? "").filter((n) => !blocked(n));
+    id === null ? [] : typingNames(typers, id, typingNow, me?.name ?? "").filter((n) => !blocked(n)).map((n) => nameText(names.byHandle(n)));
   const typingHere = $derived(typingIn(chatId));
   const typingThread = $derived(typingIn(threadId));
   const anyoneTyping = $derived(typingHere.length + typingThread.length > 0);
@@ -1213,7 +1240,7 @@
       const peer = text.directs[m.channel];
       if (peer) {
         if (isMuted(prefIn(m.channel), Date.now())) return;
-        notify(peer.name, notificationBody(previewText(m.text)), chatId === m.channel, () => openDirect(peer));
+        notify(nameText(names.of(peer.id, peer.name)), notificationBody(previewText(m.text)), chatId === m.channel, () => openDirect(peer));
         return;
       }
       // By the chat's setting (see lib/channelPrefs); not our own.
@@ -1221,7 +1248,7 @@
       if (!notifies(prefIn(m.channel), mentioned, Date.now())) return;
       const textChannel = text.channels.find((c) => c.id === m.channel);
       const th = text.threads[m.channel];
-      notify(t("client.notificationTitle", { author: m.author || t("client.serverFallback"), place: whereOf(m) }), previewText(m.text).trim().slice(0, 140), chatId === m.channel || threadId === m.channel, () => {
+      notify(t("client.notificationTitle", { author: m.author ? nameText(shownAuthor(names, m)) : t("client.serverFallback"), place: whereOf(m) }), previewText(m.text).trim().slice(0, 140), chatId === m.channel || threadId === m.channel, () => {
         if (textChannel) show({ kind: "text", id: textChannel.id });
         else if (th) openThread(th);
       });
@@ -1236,7 +1263,7 @@
         const last = privateMessagesWith(server, peer).at(-1);
         const user = Object.values(server.users).find((u) => u.name === peer);
         if (last)
-          notify(peer, notificationBody(last.text), dm?.name === peer, () => {
+          notify(nameText(names.byHandle(peer)), notificationBody(last.text), dm?.name === peer, () => {
             if (user) show({ kind: "dm", session: user.session, name: peer, userId: user.userId });
           });
       }
@@ -1296,7 +1323,10 @@
     const ch = text.channels.find((c) => c.id === m.channel);
     if (ch) return `#${ch.name}`;
     const peer = text.directs[m.channel];
-    if (peer) return `@${peer.name}`;
+    if (peer) {
+      const shown = nameText(names.of(peer.id, peer.name));
+      return shown === peer.name ? `@${shown}` : shown;
+    }
     const voice = Object.entries(text.voiceChannels).find(([, chat]) => chat === m.channel)?.[0];
     return server.channels[Number(voice)]?.name ?? t("client.aVoiceChat");
   };
@@ -1357,14 +1387,14 @@
 
   // Registered users who are offline, and members online in channels we
   // cannot see (built-in server), for the member list.
-  const offline = $derived(text.voiceChats ? offlineMembers(text.members, text.online, users) : []);
-  const hidden = $derived(text.voiceChats ? hiddenMembers(text.members, text.online, users) : []);
+  const offline = $derived(text.voiceChats ? offlineMembers(text.members, text.online, users, names.of) : []);
+  const hidden = $derived(text.voiceChats ? hiddenMembers(text.members, text.online, users, names.of) : []);
   // In a private text or voice channel: who reads it (null: not private).
   const privateMembers = $derived(
     textId !== null ? readersOf(text, "text", textId) : view.kind === "voice" && channelId !== null ? readersOf(text, "voice", channelId) : undefined,
   );
   const readers = $derived(
-    privateMembers && readerGroups(privateMembers, text.roles, text.members, text.online, users, me?.userId ?? null),
+    privateMembers && readerGroups(privateMembers, text.roles, text.members, text.online, users, me?.userId ?? null, names.of),
   );
   // Open user menu: of a user we see (session) or a member we do not see
   // (user id).
@@ -1446,7 +1476,8 @@
   // deleting messages too); closed when a user we see leaves (the session
   // number may go to someone else).
   // channel: a channel time-out there.
-  type Confirming = { kind: ConfirmKind; who: UserTarget; name: string; timedBans?: boolean; deletes?: boolean; channel?: number };
+  // name: the handle; userId: null for a guest.
+  type Confirming = { kind: ConfirmKind; who: UserTarget; name: string; userId: number | null; timedBans?: boolean; deletes?: boolean; channel?: number };
   let confirming = $state<Confirming | null>(null);
   $effect(() => {
     const who = confirming?.who;
@@ -1691,8 +1722,13 @@
       });
     }
   });
-  // A user's name, also from a stream id.
+  // A user's name, also from a stream id (the handle: it is compared).
   const nameOfSession = (session: number) => server.users[ownerOf(session)]?.name ?? t("client.someone");
+  const shownOfSession = (session: number) => {
+    const user = server.users[ownerOf(session)];
+    return user ? nameText(names.of(user.userId, user.name)) : null;
+  };
+  const streamer = (session: number) => shownOfSession(session) ?? t("client.someone");
   // Streams that ended, or are in a channel we left, are not watched. One
   // that ended may come back from the same user (see lib/stream/rewatch).
   // From before a reconnect or a reload: watched again when they come back.
@@ -1908,6 +1944,8 @@
     }
     return true;
   };
+  // A person among the places: with the handle, found by either.
+  const placed = (id: number | null, name: string) => ({ name: nameText(names.of(id, name), true), alias: name });
   const places = $derived.by((): SwitcherPlace[] => {
     // Closed chats too (after the listed ones): opening one shows it again.
     const listed = new Set(directList.map((d) => d.channel));
@@ -1942,14 +1980,14 @@
       ]),
       ...directs.map((d) => ({
         key: `d${d.channel}`,
-        name: d.peer.name,
+        ...placed(d.peer.id, d.peer.name),
         kind: "dm" as const,
         unread: !!mentions[d.channel],
         run: () => openDirect(d.peer),
       })),
       ...users
         .filter((u) => u.session !== server.session && (u.userId === null || !withChat.has(u.userId)))
-        .map((u) => ({ key: `u${u.session}`, name: u.name, kind: "dm" as const, run: () => show({ kind: "dm", session: u.session, name: u.name, userId: u.userId }) })),
+        .map((u) => ({ key: `u${u.session}`, ...placed(u.userId, u.name), kind: "dm" as const, run: () => show({ kind: "dm", session: u.session, name: u.name, userId: u.userId }) })),
       ...Object.values(server.channels)
         .filter((c) => !mirrors.has(c.id) && !(lobby && c.id === 0))
         .map((c) => ({ key: `v${c.id}`, name: c.name, kind: "voice" as const, locked: c.id in text.private, run: () => join(c.id) })),
@@ -2116,7 +2154,7 @@
   {@const d = directMenu}
   {@const peer = text.directs[d.channel]!}
   <ChannelMenu
-    name={peer.name}
+    name={nameText(names.of(peer.id, peer.name))}
     x={d.x}
     y={d.y}
     notify={{ pref: prefOf(channelPrefs.value, connection.httpBase, d.channel), desktop: prefs.notifications }}
@@ -2190,7 +2228,7 @@
   {@const f = channels.viewing}
   <AccessDialog
     name={f.kind === "text" ? `#${f.name}` : f.name}
-    groups={readerGroups(f.members, text.roles, text.members, text.online, users, me?.userId ?? null) ?? []}
+    groups={readerGroups(f.members, text.roles, text.members, text.online, users, me?.userId ?? null, names.of) ?? []}
     onClose={channels.closeViewMembers}
   />
 {/if}
@@ -2248,6 +2286,7 @@
         kind: kind === "channelTimeout" ? "timeout" : kind,
         who: { session: menuUser.session },
         name: menuUser.name,
+        userId: menuUser.userId,
         timedBans: menuModeration?.timedBans,
         deletes: kind !== "channelTimeout" && menuModeration?.deleteMessages,
         ...(kind === "channelTimeout" && menuModeration?.channelTimeout != null ? { channel: menuModeration.channelTimeout } : {}),
@@ -2256,7 +2295,7 @@
       ? () => {
           // Registered users by id: the dialog stays if they leave.
           const who = menuUser.userId !== null ? { user: menuUser.userId } : { session: menuUser.session };
-          confirming = { kind: "delete", who, name: menuUser.name };
+          confirming = { kind: "delete", who, name: menuUser.name, userId: menuUser.userId };
         }
       : undefined}
     onClose={() => (menu = null)}
@@ -2264,7 +2303,7 @@
 {:else if menu && memberUser}
   {@const p = memberUser}
   <UserMenu
-    user={{ name: p.name, comment: text.bios[p.id] ?? "", mute: false, deaf: false, prioritySpeaker: false }}
+    user={{ name: p.name, userId: p.id, comment: text.bios[p.id] ?? "", mute: false, deaf: false, prioritySpeaker: false }}
     byId
     status={p.session === undefined ? null : statusOf(p.session)}
     isMe={false}
@@ -2283,7 +2322,7 @@
     onModerator={(on) => connection.manage({ moderator: p.id, on })}
     admin={adminAction(server, text, { userId: p.id })}
     onAdmin={(on) => connection.manage({ admin: p.id, on })}
-    onDeleteMessages={mayDeleteMessages(server, text, p.id) ? () => (confirming = { kind: "delete", who: { user: p.id }, name: p.name }) : undefined}
+    onDeleteMessages={mayDeleteMessages(server, text, p.id) ? () => (confirming = { kind: "delete", who: { user: p.id }, name: p.name, userId: p.id }) : undefined}
     onClose={() => (menu = null)}
   />
 {/if}
@@ -2292,7 +2331,7 @@
   {@const c = confirming}
   <UserActionDialog
     kind={c.kind}
-    name={c.name}
+    name={nameText(names.of(c.userId, c.name), true)}
     timedBans={c.timedBans}
     deletes={c.deletes}
     where={c.channel === undefined ? undefined : mumbleName(c.channel)}
@@ -2495,7 +2534,7 @@
               <StreamPreview
                 {stream}
                 {kind}
-                viewers={streamClient.viewers[kind].map(nameOfSession)}
+                viewers={streamClient.viewers[kind].map(streamer)}
                 quality={prefs.streamQuality[kind]}
                 options={qualityOptions(streamClient.limits)}
                 onQuality={(q) => setStreamQuality(kind, q)}
@@ -2579,7 +2618,7 @@
     {#if streamClient && others.length}
       <StreamStage
         sessions={others}
-        nameOf={nameOfSession}
+        nameOf={streamer}
         attach={streamClient.attach}
         detach={streamClient.detach}
         onClose={closeStream}
@@ -2619,13 +2658,13 @@
       {#snippet intro()}
         <div class="thread-intro">
           <h2>{th.name}</h2>
-          <p>{t(th.archived ? "client.threadStartedByArchived" : "client.threadStartedBy", { name: th.author })}</p>
+          <p>{t(th.archived ? "client.threadStartedByArchived" : "client.threadStartedBy", { name: nameText(shownAuthor(names, th)) })}</p>
           {#if th.quote?.author}
             <button type="button" class="thread-start" onclick={() => {
                 if (phone) threadId = null; // the channel is under it
                 jumpTarget = th.start;
               }}>
-              <strong>{th.quote.author}</strong>
+              <strong><UserName name={th.quote.author} shown={shownAuthor(names, th.quote)} wrap /></strong>
               {previewText(th.quote.text)}
             </button>
           {:else}

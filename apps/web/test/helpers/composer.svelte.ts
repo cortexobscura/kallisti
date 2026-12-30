@@ -2,6 +2,8 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, vi } from "vitest";
 import ChatPane from "../../src/components/ChatPane.svelte";
+import NamesHarness from "./NamesHarness.svelte";
+import { shownNames, type ShownNames } from "../../src/lib/displayNames";
 import type { ComponentProps } from "svelte";
 import type { DisplayMessage } from "../../src/lib/textChannels";
 const mounted: ReturnType<typeof mount>[] = [];
@@ -9,12 +11,12 @@ const message = (id: number): DisplayMessage => ({ actor: 1, actorName: "me", ch
 export const flush = async () => { flushSync(); await Promise.resolve(); flushSync(); };
 export const input = (el: HTMLTextAreaElement, text: string) => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); flushSync(); };
 export const submit = (selector = "form.send") => { document.querySelector(selector)!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); flushSync(); };
-export const show = (extra: Partial<ComponentProps<typeof ChatPane>> = {}) => {
+export const show = (extra: Partial<ComponentProps<typeof ChatPane>> = {}, names: ShownNames = shownNames(null, {}, [])) => {
   let blocked = $state<string | null>(null);
   const onSend = vi.fn();
   const props = { title: "general", kind: "text" as const, messages: [message(1), message(2)], welcomeText: "", membersOpen: false, onToggleMembers() {}, blocked: (_name: string | null) => false, me: "me", myId: 1, onSend, mayEdit: () => true, maxUploads: 2, ...extra, get cannotWrite() { return blocked; } };
   const target = document.createElement("div"); document.body.append(target);
-  mounted.push(mount(ChatPane, { target, props })); flushSync();
+  mounted.push(mount(NamesHarness, { target, props: { names, component: ChatPane, props } })); flushSync();
   return { onSend, block: (reason: string | null) => { blocked = reason; flushSync(); } };
 };
 export const edit = (id: number) => { document.querySelector<HTMLButtonElement>(`[data-message="${id}"] .actions button[aria-label="Edit message"]`)!.click(); flushSync(); };

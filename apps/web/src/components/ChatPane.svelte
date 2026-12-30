@@ -26,6 +26,7 @@
   import VideoPlayer from "./VideoPlayer.svelte";
   import { chatMedia, opensLightbox } from "../lib/lightbox";
   import { gridCells, splitFiles } from "../lib/fileGrid";
+  import { nameText, plainName, shownAuthor, shownNamesFor, type ShownName } from "../lib/displayNames";
   import { COMMON_EMOJI, reactedBy, whoReacted, type Reaction } from "../lib/reactions";
   import type { LinkPreview } from "../lib/linkPreview";
   import { highlightMentions, pingsMe, replyPing, suggestNames, SUGGESTIONS } from "../lib/mentions";
@@ -84,6 +85,7 @@
   let {
     blocked,
     title,
+    person,
     topic = "",
     kind,
     stored = false,
@@ -167,6 +169,8 @@
   }: {
     blocked: (name: string | null) => boolean;
     title: string;
+    // Who a direct chat is with (title: their name as text).
+    person?: ShownName;
     // Shown after the title, like a Discord channel topic (plain text).
     topic?: string;
     // channel: a Mumble voice channel's chat (not stored), text: a stored
@@ -356,13 +360,20 @@
   let now = $state(Date.now());
   // The "New" line: before the first unread message of others, once it is
   // loaded (all history loaded: the first loaded one).
+  // How authors are shown (see lib/displayNames). Mumble lines have no user
+  // id, but the server keeps account names for their accounts.
+  const names = shownNamesFor();
+  const shownBy = (m: ChatMessage | DisplayMessage): ShownName =>
+    m.actorName === null ? plainName(t("chat.theServer")) : "source" in m && m.source ? shownAuthor(names(), { ...m, author: m.actorName }) : names().byHandle(m.actorName);
+  // Reactions with the names as shown.
+  const reactedAs = (r: Reaction): Reaction => ({ ...r, users: r.users.map((n, i) => nameText(names().of(r.ids[i]!, n))) });
   const mine = (m: ChatMessage | DisplayMessage) => m.actorName === me && !("webhook" in m && m.webhook);
   const unread = $derived(
     unreadBar(messages, unreadAfter, mine, (at) => formatTimestamp(at, now, i18n.locale, settings.value.timeFormat, true)),
   );
   const lineAt = $derived(unread && (unread.loaded || !more) ? unread.first : null);
   const items = $derived(chatItems(messages, blocked, lineAt));
-  const target = $derived(kind === "dm" ? `@${title}` : kind === "text" ? `#${title}` : title);
+  const target = $derived(kind === "dm" ? `@${person?.handle ?? title}` : kind === "text" ? `#${title}` : title);
 
   $effect(() => {
     const timer = setInterval(() => (now = Date.now()), 60_000);
@@ -848,7 +859,7 @@
   // The card over a reaction (after half a second, as Discord's): "Tam,
   // Kim and you reacted with :eyes:".
   const reactionCard = (r: Reaction) => {
-    const who = whoReacted(r, myId);
+    const who = whoReacted(reactedAs(r), myId);
     const names = [...who.names, ...(who.you ? [t("chat.reactedYou")] : []), ...(who.more ? [t("chat.reactedMore", { count: who.more })] : [])];
     return t("chat.reactedWith", { names: new Intl.ListFormat(i18n.locale, { type: "conjunction" }).format(names), emoji: refsAsNames(r.emoji) });
   };
@@ -1085,13 +1096,13 @@
   const pingText = (m: ChatMessage | DisplayMessage) => ("source" in m && m.source ? escapeHtml(m.source.text) : m.text);
   // Replies: the message we answer, and jumping to an original.
   // ping: the original's author gets a mention (the "@" switch).
-  let replying = $state<{ id: number; author: string; ping: boolean; webhook?: boolean } | null>(null);
+  let replying = $state<{ id: number; author: ShownName; ping: boolean; webhook?: boolean } | null>(null);
   let flashed = $state<number | null>(null);
   const startReply = (m: ChatMessage | DisplayMessage) => {
     if (!("source" in m) || !m.source) return;
     // A webhook's post pings nobody (see lib/mentions replyPing).
     const webhook = "webhook" in m && !!m.webhook;
-    replying = { id: m.source.id, author: m.actorName ?? "", ping: !webhook, webhook };
+    replying = { id: m.source.id, author: shownBy(m), ping: !webhook, webhook };
     messageInput?.focus();
   };
   const jumpTo = (id: number) => {
@@ -1302,11 +1313,11 @@
     {#if hasDetails}
       <h1 class="ellipsis">
         <button class="title" onclick={() => (detailsOpen = true)} aria-haspopup="dialog" aria-expanded={detailsOpen} title={t("chat.channelDetails")}
-          ><span class="ellipsis">{title}</span><Icon name="chevron" size={16} /></button
+          ><span class="ellipsis">{@render titled()}</span><Icon name="chevron" size={16} /></button
         >
       </h1>
     {:else}
-      <h1 class="ellipsis">{title}</h1>
+      <h1 class="ellipsis">{@render titled()}</h1>
     {/if}
     {#if parts.topic}
       <span class="divider-v" aria-hidden="true"></span>
@@ -1554,7 +1565,7 @@
       {#if replying}
         {@const [before, after] = around(t("chat.replyingTo"), "name")}
         <div class="replying">
-          <span class="ellipsis">{before}<strong>{replying.author}</strong>{after}</span>
+          <span class="ellipsis">{before}<strong><UserName name={replying.author.handle} shown={replying.author} wrap /></strong>{after}</span>
           {#if !replying.webhook}<button
             type="button"
             class="ping"
@@ -1738,7 +1749,7 @@
 {/if}
 {#if reactionsFor && reactionsMessage?.reactions?.length}
   <ReactionsSheet
-    reactions={reactionsMessage.reactions}
+    reactions={reactionsMessage.reactions.map(reactedAs)}
     start={reactionsFor.start}
     emojiMenu={(emoji) =>
       hasEmojiMenu(emoji) ? () => ((reactionsFor = null), (emojiMenu = { x: innerWidth / 2, y: innerHeight / 2, emoji })) : null}
@@ -1747,9 +1758,9 @@
 {/if}
 {#if infoMessage}
   <MessageInfo
-    author={infoMessage.actorName ?? t("chat.theServer")}
+    author={nameText(shownBy(infoMessage))}
     rows={infoRows({ at: infoMessage.at, edited: infoMessage.edited, pinned: infoMessage.pinned }, i18n.locale, settings.value.timeFormat)}
-    reactions={infoMessage.reactions ?? []}
+    reactions={(infoMessage.reactions ?? []).map(reactedAs)}
     onClose={closeInfo}
   />
 {/if}
@@ -1777,6 +1788,8 @@
   <MessageMenu x={menuFor.x} y={menuFor.y} anchor={menuFor.anchor} items={sheetItems(menuFor.m)} onClose={() => (menuFor = null)} />
 {/if}
 
+{#snippet titled()}{#if person}<UserName name={person.handle} shown={person} />{:else}{title}{/if}{/snippet}
+
 {#snippet lines(group: MessageGroup)}
   {#each group.messages as m, i (messageKey(m))}
     <li class="line" class:first={i === 0} class:mentioned={pingsMe(pingText(m), group.actorName, replyPing(m as DisplayMessage), me, allOf(m))}
@@ -1801,7 +1814,7 @@
         </div>
         <div class="body">
           <div class="meta">
-            <span class="author">{#if group.actorName}<UserName name={group.actorName} />{:else}{t("chat.serverAuthor")}{/if}</span>
+            <span class="author">{#if group.actorName}<UserName name={group.actorName} shown={shownBy(m)} wrap />{:else}{t("chat.serverAuthor")}{/if}</span>
             {#if "verified" in m && m.verified}
               <span class="verified" title={t("chat.registeredTitle")}>✓<span class="sr-only">{t("chat.registered")}</span></span>
             {/if}
@@ -1835,7 +1848,7 @@
     {@const quote = m.reply}
     <button type="button" class="quote" onclick={() => quote.author && (seeking = quote.id)}>
       {#if blocked(quote.author)}<em>{t("chat.quoteBlocked")}</em>
-      {:else if quote.author}<strong>{quote.author}</strong>
+      {:else if quote.author}<strong><UserName name={quote.author} shown={shownAuthor(names(), quote)} /></strong>
         {#if quote.image}<img class="quote-image" src={quote.image} alt="" loading="lazy" onerror={(e) => e.currentTarget.remove()} />{/if}
         <span class="ellipsis">{previewText(quote.text)}</span>
       {:else}<em>{t("chat.quoteDeleted")}</em>{/if}
@@ -1980,7 +1993,7 @@
           class="reaction"
           class:mine
           aria-pressed={mine}
-          aria-label={t("chat.reactionLabel", { emoji: refsAsNames(r.emoji), count: r.users.length, names: r.users.join(", ") })}
+          aria-label={t("chat.reactionLabel", { emoji: refsAsNames(r.emoji), count: r.users.length, names: reactedAs(r).users.join(", ") })}
           {@attach tip(reactionCard(r), { delay: 500, emoji: true })}
           aria-disabled={!canReact}
           data-own-press

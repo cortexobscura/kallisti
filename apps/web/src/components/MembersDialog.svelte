@@ -3,9 +3,11 @@
   import { untrack } from "svelte";
   import { memberCandidates, type Member } from "../lib/privateChannels";
   import { expiryChoices, inviteExpiry, inviteUses, useChoices, type Invite } from "../lib/invites";
+  import { nameText, shownNamesFor } from "../lib/displayNames";
   import { t } from "../lib/i18n.svelte";
   import { busyLabel } from "../lib/saveFeedback";
   import { createSave } from "../lib/saveFeedback.svelte";
+  import UserName from "./UserName.svelte";
   import SaveStatus from "./SaveStatus.svelte";
 
   // The members of a private channel, for admins, moderators and the
@@ -43,6 +45,9 @@
     onDeleteInvite?: (id: number) => Promise<void>;
     onClose: () => void;
   } = $props();
+  // With the handle: these rights go to a person.
+  const names = shownNamesFor();
+  const named = (m: Member) => nameText(names().of(m.id, m.name), true);
   const mods = untrack(() => moderators);
 
   let dialog: HTMLDialogElement | undefined = $state();
@@ -85,8 +90,8 @@
       <ul aria-label={moderators ? t("admin.moderatorsList") : t("admin.membersList")}>
         {#each list as m (m.id)}
           <li>
-            <span class="ellipsis">{m.name}</span>
-            <button type="button" aria-label={t("admin.removeNamed", { name: m.name })} onclick={() => (list = list.filter((x) => x.id !== m.id))}>×</button>
+            <span class="ellipsis"><UserName name={m.name} id={m.id} both /></span>
+            <button type="button" aria-label={t("admin.removeNamed", { name: named(m) })} onclick={() => (list = list.filter((x) => x.id !== m.id))}>×</button>
           </li>
         {/each}
       </ul>
@@ -94,14 +99,14 @@
       <p>{mods ? t("admin.noModerators") : t("admin.noMembers")}</p>
     {/if}
     {#if inherited.length}
-      <p class="note">{t("admin.inheritedMembers", { names: inherited.map((m) => m.name).join(", ") })}</p>
+      <p class="note">{t("admin.inheritedMembers", { names: inherited.map(named).join(", ") })}</p>
     {/if}
     {#if registered === null}
       <p class="note">{t("admin.loadingRegistered")}</p>
     {:else if addable.length}
       <select aria-label={mods ? t("admin.addModerator") : t("admin.addMember")} value="" onchange={add}>
         <option value="" disabled>{mods ? t("admin.addModeratorOption") : t("admin.addMemberOption")}</option>
-        {#each addable as u (u.id)}<option value={String(u.id)}>{u.name}</option>{/each}
+        {#each addable as u (u.id)}<option value={String(u.id)}>{named(u)}</option>{/each}
       </select>
     {:else}
       <p class="note">{mods ? t("admin.allModerators") : t("admin.allMembers")}</p>

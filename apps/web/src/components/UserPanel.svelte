@@ -76,7 +76,7 @@
   >
     <Avatar name={me.name} size={32} status={presence} />
     <div class="who">
-      <div class="name ellipsis"><UserName name={me.name} /></div>
+      <div class="name ellipsis"><UserName name={me.name} id={me.userId} /></div>
       {#if micError}
         <div class="status error ellipsis" title={micError}>{noVoice ? t("client.noVoiceInBrowser") : t("client.noMicrophone")}</div>
       {:else if custom}

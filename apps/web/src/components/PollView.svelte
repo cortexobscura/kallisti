@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Emoji from "./Emoji.svelte";
+  import { nameText, shownNamesFor } from "../lib/displayNames";
   import { t } from "../lib/i18n.svelte";
   import { pollOpen, share, showResults, timeLeft, winners, type Poll } from "../lib/polls";
 
@@ -22,6 +23,8 @@
   let box: HTMLFieldSetElement | undefined = $state();
   const results = $derived(showResults(poll, now) || peek);
   const top = $derived(open ? [] : winners(poll));
+  const names = shownNamesFor();
+  const voters = (a: { voters?: string[] }) => a.voters?.map((n) => nameText(names().byHandle(n))).join(", ");
   const name = `poll-${Math.random().toString(36).slice(2)}`;
   // Our vote arrived: the picks are done (a refused vote keeps them).
   $effect(() => {
@@ -50,7 +53,7 @@
       {@const chosen = poll.mine?.includes(i)}
       <li>
         {#if results}
-          <div class="result" class:won={top.includes(i)} class:chosen title={answer.voters?.join(", ")}>
+          <div class="result" class:won={top.includes(i)} class:chosen title={voters(answer)}>
             <span class="bar" style:width="{percent}%"></span>
             <span class="label"
               >{#if answer.emoji}<span class="emoji"><Emoji text={answer.emoji} /></span>{/if}{answer.text}{#if chosen}<span class="sr-only"> {t("chat.pollYourVote")}</span>
@@ -58,7 +61,7 @@
             >
             <span class="count">{t("chat.pollAnswerCount", { count: answer.votes, percent })}</span>
           </div>
-          {#if answer.voters?.length}<p class="voters">{answer.voters.join(", ")}</p>{/if}
+          {#if answer.voters?.length}<p class="voters">{voters(answer)}</p>{/if}
         {:else}
           <label class="answer" class:on={picked.includes(i)} class:off={!onVote || !open}>
             <input

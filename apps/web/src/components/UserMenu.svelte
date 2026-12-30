@@ -9,6 +9,7 @@
   import Avatar from "./Avatar.svelte";
   import RoleTag from "./RoleTag.svelte";
   import ContextMenu from "./ContextMenu.svelte";
+  import { nameText, shownNamesFor, withHandle } from "../lib/displayNames";
   import { t } from "../lib/i18n.svelte";
   import { htmlToLines } from "../lib/htmlText";
   import { untrack } from "svelte";
@@ -42,7 +43,7 @@
     fediHandle,
     onClose,
   }: {
-    user: Pick<User, "name" | "comment" | "mute" | "deaf" | "prioritySpeaker">;
+    user: Pick<User, "name" | "userId" | "comment" | "mute" | "deaf" | "prioritySpeaker">;
     // A member we do not see (offline, or in a channel hidden from us): no
     // voice items (volume, mute).
     byId?: boolean;
@@ -86,6 +87,8 @@
     onClose: () => void;
   } = $props();
 
+  const names = shownNamesFor();
+  const shown = $derived(names().of(user.userId, user.name));
   let handle = $state("");
   $effect(() => {
     const name = user.name;
@@ -104,11 +107,12 @@
   };
 </script>
 
-<ContextMenu {x} {y} label={t("sidebar.actionsFor", { name: user.name })} {onClose}>
+<ContextMenu {x} {y} label={t("sidebar.actionsFor", { name: nameText(shown) })} {onClose}>
   <div class="who">
     <Avatar name={user.name} size={32} status={status?.presence} registered={byId} />
     <span class="names">
-      <span class="line"><span><UserName name={user.name} /></span><RoleTag {role} /></span>
+      <span class="line"><span class="name"><UserName name={user.name} shown={{ ...shown, double: false }} wrap /></span><RoleTag {role} /></span>
+      {#if withHandle(shown, true)}<span class="account">@<UserName name={user.name} /></span>{/if}
       {#if handle}
         <span class="handle" title={t("sidebar.verifiedHandle")}><span aria-hidden="true">✓</span> {handle}</span>
       {/if}
@@ -269,6 +273,11 @@
     align-items: center;
     gap: 10px;
   }
+  .name {
+    max-width: 220px;
+    overflow-wrap: anywhere;
+  }
+  .account,
   .handle {
     max-width: 220px;
     font-size: 13px;

@@ -13,13 +13,14 @@ const rank = (name: string, q: string): number | null => {
   return at === q.length ? 3 : null;
 };
 
-export const matchPlaces = <T extends { name: string }>(places: readonly T[], query: string): T[] => {
+// alias: another name it is found by (a person's handle).
+export const matchPlaces = <T extends { name: string; alias?: string }>(places: readonly T[], query: string): T[] => {
   const q = query.trim().toLowerCase();
   if (!q) return [...places];
   return places
     .flatMap((p) => {
-      const r = rank(p.name, q);
-      return r === null ? [] : [{ p, r }];
+      const ranks = [p.name, p.alias].flatMap((n) => (n === undefined ? [] : (rank(n, q) ?? [])));
+      return ranks.length ? [{ p, r: Math.min(...ranks) }] : [];
     })
     .sort((a, b) => a.r - b.r) // stable: the list order within a rank
     .map(({ p }) => p);

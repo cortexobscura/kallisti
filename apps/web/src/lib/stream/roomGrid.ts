@@ -19,12 +19,12 @@ export const autoWatch = (s: { streams: readonly Live[]; channel: number; inVoic
   return cameras.filter((id) => !s.watching.includes(id) && !s.declined.has(id)).slice(0, Math.max(0, room));
 };
 
-export type RoomTile = { session: number; name: string; camera: number | null; muted: boolean };
+export type RoomTile = { session: number; name: string; id?: number | null; camera: number | null; muted: boolean };
 
 // One tile per other person in our channel, with the camera's stream id
 // if it is live (else their picture shows).
 export const roomTiles = (
-  users: readonly { session: number; name: string; channelId: number; selfMute: boolean; mute: boolean }[],
+  users: readonly { session: number; name: string; userId?: number | null; channelId: number; selfMute: boolean; mute: boolean }[],
   streams: readonly Live[],
   channel: number,
   me: number | undefined,
@@ -33,7 +33,7 @@ export const roomTiles = (
     .filter((u) => u.channelId === channel && u.session !== me)
     .map((u) => {
       const camera = streamId(u.session, true);
-      return { session: u.session, name: u.name, camera: streams.some((l) => l.session === camera) ? camera : null, muted: u.selfMute || u.mute };
+      return { session: u.session, name: u.name, id: u.userId, camera: streams.some((l) => l.session === camera) ? camera : null, muted: u.selfMute || u.mute };
     });
 
 // Columns for n tiles: a phone stacks two, then two by two; a wide pane

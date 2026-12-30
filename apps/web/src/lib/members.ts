@@ -2,6 +2,7 @@ import { byName } from "@kallisti/protocol";
 import { roleOf, type Roles } from "./roles";
 import type { Peer } from "./textChannels";
 import { t } from "./i18n.svelte";
+import { plainName, type ShownNames } from "./displayNames";
 
 // Registered users by id (built-in server, without guest accounts): the
 // member list shows those who are offline, like Discord.
@@ -13,30 +14,34 @@ export type OnlineMember = Peer & { session: number };
 
 type Seen = readonly { userId: number | null }[];
 const peers = (members: Members) => Object.entries(members).map(([id, name]) => ({ id: Number(id), name }));
+// Lists go by the name shown (of: see lib/displayNames).
+type Of = ShownNames["of"];
+const asNamed: Of = (_, name) => plainName(name);
+const byShown = (of: Of) => (a: Peer, b: Peer) => byName(of(a.id, a.name).name, of(b.id, b.name).name);
 const seenIds = (users: Seen) => new Set(users.map((u) => u.userId));
 
 // Registered users who are not online (by user id: names can repeat
 // between a guest and an account), by name like the online list.
-export const offlineMembers = (members: Members, online: Online, users: Seen): Peer[] => {
+export const offlineMembers = (members: Members, online: Online, users: Seen, of: Of = asNamed): Peer[] => {
   const here = seenIds(users);
   return peers(members)
     .filter((p) => !here.has(p.id) && online[p.id] === undefined)
-    .sort((a, b) => byName(a.name, b.name));
+    .sort(byShown(of));
 };
 
 // Members online whom we do not see (their channel is hidden from us, or
 // their user state has not come yet), by name.
-export const hiddenMembers = (members: Members, online: Online, users: Seen): OnlineMember[] => {
+export const hiddenMembers = (members: Members, online: Online, users: Seen, of: Of = asNamed): OnlineMember[] => {
   const here = seenIds(users);
   return peers(members)
     .flatMap((p) => (here.has(p.id) || online[p.id] === undefined ? [] : [{ ...p, session: online[p.id]! }]))
-    .sort((a, b) => byName(a.name, b.name));
+    .sort(byShown(of));
 };
 
 // The online group: users we see and hidden members, by name.
 export type OnlineRow<U> = { user: U } | { member: OnlineMember };
-export const onlineRows = <U extends { name: string }>(users: readonly U[], hidden: readonly OnlineMember[]): OnlineRow<U>[] => {
-  const name = (r: OnlineRow<U>) => ("user" in r ? r.user.name : r.member.name);
+export const onlineRows = <U extends { name: string; userId?: number | null }>(users: readonly U[], hidden: readonly OnlineMember[], of: Of = asNamed): OnlineRow<U>[] => {
+  const name = (r: OnlineRow<U>) => ("user" in r ? of(r.user.userId ?? null, r.user.name) : of(r.member.id, r.member.name)).name;
   return [...users.map((user) => ({ user })), ...hidden.map((member) => ({ member }))].sort((a, b) => byName(name(a), name(b)));
 };
 
@@ -56,6 +61,7 @@ export const readerGroups = <U extends { name: string; userId: number | null }>(
   online: Online,
   users: readonly U[],
   me: number | null,
+  of: Of = asNamed,
 ): ReaderGroup<U>[] | null => {
   const isStaff = (id: number) => roleOf(roles, id) !== null;
   if (me === null || !(isStaff(me) || members.some((m) => m.id === me))) return null;
@@ -64,8 +70,8 @@ export const readerGroups = <U extends { name: string; userId: number | null }>(
   const rows = (ids: number[]): ReaderRow<U>[] => {
     const some: Members = Object.fromEntries(ids.map((id) => [id, names[id]!]));
     const seen = users.filter((u) => u.userId !== null && u.userId in some);
-    const offline = offlineMembers(some, online, users).map((p) => ({ offline: p }));
-    return [...onlineRows(seen, hiddenMembers(some, online, users)), ...offline];
+    const offline = offlineMembers(some, online, users, of).map((p) => ({ offline: p }));
+    return [...onlineRows(seen, hiddenMembers(some, online, users, of), of), ...offline];
   };
   const groups: ReaderGroup<U>[] = [
     { title: "Members", rows: rows(members.map((m) => m.id).filter((id) => !isStaff(id))) },
@@ -78,6 +84,7 @@ export const readerGroups = <U extends { name: string; userId: number | null }>(
 // user in two sessions).
 export const readerRow = <U extends { name: string; session: number }>(r: ReaderRow<U>) =>
   "user" in r ? { key: `s${r.user.session}`, name: r.user.name } : "member" in r ? { key: `u${r.member.id}`, name: r.member.name } : { key: `o${r.offline.id}`, name: r.offline.name };
+export const readerId = <U extends { userId: number | null }>(r: ReaderRow<U>) => ("user" in r ? r.user.userId : "member" in r ? r.member.id : r.offline.id);
 
 // The names of members with a saved picture (see TextState.pictures).
 export const pictureNames = (members: Members, pictures: ReadonlySet<number>) =>
@@ -90,6 +97,6 @@ export const bioRequest = (user: number) => JSON.stringify({ type: "bio", user }
 // group on top of the member list, not twice.
 export const withoutFriends = <U extends { userId: number | null }>(rows: readonly ReaderRow<U>[], friends: ReadonlySet<number>): ReaderRow<U>[] =>
   rows.filter((r) => {
-    const id = "user" in r ? r.user.userId : "member" in r ? r.member.id : r.offline.id;
+    const id = readerId(r);
     return id === null || !friends.has(id);
   });

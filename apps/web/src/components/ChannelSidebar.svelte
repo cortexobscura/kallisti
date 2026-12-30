@@ -1,6 +1,6 @@
 <script lang="ts">
   import UserName from "./UserName.svelte";
-  import { channelTree, usersIn, type ChannelNode, type ServerState } from "@kallisti/protocol";
+  import { byName, channelTree, usersIn, type ChannelNode, type ServerState } from "@kallisti/protocol";
   import { longPress } from "../lib/longPress";
   import type { Heard } from "../lib/whisper";
   import { mirrorIds, withoutMirrors } from "../lib/mirrors";
@@ -15,6 +15,7 @@
   import Avatar from "./Avatar.svelte";
   import Badge from "./Badge.svelte";
   import Icon from "./Icon.svelte";
+  import { nameText, shownNamesFor } from "../lib/displayNames";
   import { t } from "../lib/i18n.svelte";
 
   let {
@@ -130,6 +131,9 @@
     onShowHidden?: () => void;
   } = $props();
 
+  const names = shownNamesFor();
+  const shown = (u: { userId: number | null; name: string }) => names().of(u.userId, u.name);
+
   // Text channel mirrors (for Mumble clients) are not voice channels here.
   const own = $derived(
     view ??
@@ -157,7 +161,7 @@
 </script>
 
 {#snippet channel(node: ChannelNode, depth: number)}
-  {@const users = usersIn(server, node.channel.id)}
+  {@const users = usersIn(server, node.channel.id).sort((a, b) => byName(shown(a).name, shown(b).name))}
   <!-- Root is the lobby: its children sit at the same level, like Discord's
        flat list. Only deeper channels are indented. -->
   <li style:padding-left="{depth > 1 ? INDENT : 0}px">
@@ -195,7 +199,7 @@
               oncontextmenu={(e) => onUserMenu(user.session, e)}
             >
               <Avatar name={user.name} size={24} speaking={speaking.has(user.session)} />
-              <span class="name ellipsis"><UserName name={user.name} /></span>
+              <span class="name ellipsis"><UserName name={user.name} id={user.userId} /></span>
               <span class="flags">
                 {#if heard.has(user.session)}
                   {@const how = t(heard.get(user.session) === "whisper" ? "sidebar.whispersToYou" : "sidebar.shoutsToYou")}
@@ -227,7 +231,7 @@
               {#if user.session === server.session && !(obsLive && !camera)}
                 <span class="live" title={t(camera ? "sidebar.sharingCamera" : "sidebar.sharingScreen")}>{@render badge(id)}</span>
               {:else}
-                {@const watch = t(camera ? "sidebar.watchCamera" : "sidebar.watchScreen", { name: user.name })}
+                {@const watch = t(camera ? "sidebar.watchCamera" : "sidebar.watchScreen", { name: nameText(shown(user)) })}
                 <span class="live-wrap">
                   <button class="live" title={watch} aria-label={watch} onclick={() => onWatch?.(id)}>{@render badge(id)}</button>
                   {#if previews[id]}
@@ -398,7 +402,7 @@
               }}
             >
               <Avatar name={d.peer.name} registered size={20} />
-              <span class="name ellipsis"><UserName name={d.peer.name} /></span>
+              <span class="name ellipsis"><UserName name={d.peer.name} id={d.peer.id} /></span>
               {#if d.pinned}<span class="pinned" title={t("sidebar.pinned")}><Icon name="pin" size={14} /><span class="sr-only">{t("sidebar.pinnedMark")}</span></span>{/if}
               {#if d.channel !== currentDirect}<Badge count={mentionText[d.channel]} label="unread messages" />{/if}
             </button>

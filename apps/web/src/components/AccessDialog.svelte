@@ -1,11 +1,12 @@
 <script lang="ts">
+  import UserName from "./UserName.svelte";
   import { t } from "../lib/i18n.svelte";
-  import { readerGroupLabel, readerRow, type ReaderGroup } from "../lib/members";
+  import { readerGroupLabel, readerId, readerRow, type ReaderGroup } from "../lib/members";
 
   // Who has access to a private channel, for its members (read-only; staff
   // and the channel's moderators change it in the Members dialog): its
   // members and the staff, online first (see readerGroups).
-  let { name, groups, onClose }: { name: string; groups: readonly ReaderGroup<{ name: string; session: number }>[]; onClose: () => void } = $props();
+  let { name, groups, onClose }: { name: string; groups: readonly ReaderGroup<{ name: string; session: number; userId: number | null }>[]; onClose: () => void } = $props();
 
   let dialog: HTMLDialogElement | undefined = $state();
   $effect(() => dialog?.showModal());
@@ -21,7 +22,7 @@
     <h3>{t("settings.accessGroupHeading", { group: readerGroupLabel(g.title), count: g.rows.length })}</h3>
     <ul aria-label={readerGroupLabel(g.title)}>
       {#each g.rows as r (readerRow(r).key)}
-        <li class:offline={"offline" in r}><span class="ellipsis">{readerRow(r).name}</span></li>
+        <li class:offline={"offline" in r}><span class="ellipsis"><UserName name={readerRow(r).name} id={readerId(r)} both /></span></li>
       {/each}
     </ul>
   {/each}
