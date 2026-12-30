@@ -86,6 +86,7 @@ import { exposePlayback } from "./perfHook";
 import { transportOf } from "./connectionQuality";
 import { recordingUrl } from "./recording";
 import { answer, ANSWER_MS, confirmsManage, type Via } from "./saveFeedback";
+import { displayNameRequest, keptDisplayName } from "./displayNames";
 import { createWhisperTargets, WHISPER_TARGET, whisperHolds, type WhisperTarget } from "./whisper";
 
 // The server drops clients after 30 s without a ping. Each ping also
@@ -509,6 +510,29 @@ export const connect = (url: string, credentials: Credentials, audio: AudioConte
     setStatus: (status: Presence, custom?: CustomStatus) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(setStatusRequest(status, custom));
     },
+    // Our display name ("": none); done once the server tells it back, else
+    // its refusal. Names change in order, so another device's change to
+    // another name is no answer to this one.
+    setDisplayName: (name: string) =>
+      new Promise<void>((resolve, reject) => {
+        const me = state.session === null ? undefined : state.users[state.session];
+        if (ws.readyState !== WebSocket.OPEN || !me) return reject(new Error(t("client.notConnected")));
+        const kept = keptDisplayName(name, me.name);
+        const done = (error?: string) => {
+          clearTimeout(timeout);
+          confirming.delete(check);
+          if (error === undefined) resolve();
+          else reject(new Error(error));
+        };
+        const check = (ev: ServerEvent | null) => {
+          if (!ev) done(t("client.notConnected"));
+          else if (ev.type === "display-name" && ev.id === me.userId && ev.name === kept) done();
+          else if (ev.type === "error" && (ev.about === "display-name" || (ev.about === "rate" && ev.request === "set-display-name"))) done(ev.message);
+        };
+        const timeout = setTimeout(() => done(t("client.noAnswer")), ANSWER_MS);
+        confirming.add(check);
+        ws.send(displayNameRequest(name));
+      }),
     setAway: (on: boolean) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(awayRequest(on));
     },

@@ -25,6 +25,7 @@ import type { TextCategory } from "./categories";
 import { isPoll, withPoll, type Poll, type PollBody } from "./polls";
 import { followedThreads, isThread, isThreads, withThreads, type Thread, type Threads } from "./threads";
 import type { DiskSpace } from "./disk";
+import type { DisplayName, DisplayNames } from "./displayNames";
 
 // Text channels come from the Kallisti server (JSON over WebSocket text
 // frames). Against a plain Mumble server, the state stays unavailable.
@@ -97,8 +98,8 @@ export type TextMessage = {
   poll?: Poll; // a poll message (text: the poll as text, see lib/polls)
 };
 // webhook: the quoted post is a webhook's (see lib/mentions replyPing);
-// image: a small picture of its first file.
-export type Quote = { id: number; author: string; text: string; webhook?: boolean; image?: string };
+// image: a small picture of its first file; authorId: older servers send none.
+export type Quote = { id: number; author: string; authorId?: number; text: string; webhook?: boolean; image?: string };
 // A chat line for display: a text channel message can carry an attachment
 // and a verified mark.
 // source: the stored message (id and plain text), for editing.
@@ -189,6 +190,9 @@ export type ServerEvent =
       // saved one at /api/avatars/<name>.
       members?: (Peer & { picture?: boolean })[];
       online?: Online;
+      // How registered users are shown when not just with their name (see
+      // lib/displayNames; missing: the server has no display names).
+      displayNames?: ({ id: number } & DisplayName)[];
       // Active threads of the channels we read, those we follow, and how
       // long threads stay active without messages (seconds).
       threads?: Thread[];
@@ -203,6 +207,9 @@ export type ServerEvent =
   | { type: "member"; id: number; picture: boolean }
   // A member came online in any channel (session), or went offline.
   | { type: "online"; id: number; session?: number }
+  // How a registered user is shown changed (name "" and no showHandle:
+  // just their name again); also the answer to our own change.
+  | ({ type: "display-name"; id: number } & DisplayName)
   // A registered user's saved bio (asked for, see lib/members).
   | { type: "bio"; user: number; text: string }
   // A web client's status (see lib/presence); plain online: none.
@@ -306,6 +313,7 @@ export type ServerEvent =
   | { type: "search-results"; text: string; messages: TextMessage[]; threads?: Thread[] }
   // A session of our account (also this one) read a chat up to a message.
   | { type: "read"; channel: number; message: number; back?: true }
+  // about "display-name": our display name was refused.
   // about "manage": the answer to a channel or role change; slow: a post
   // refused by slow mode, and when the wait ends.
   // returned: a refused send's text, for the composer of its chat.
@@ -315,7 +323,7 @@ export type ServerEvent =
   | {
       type: "error";
       message: string;
-      about?: "manage" | "rate";
+      about?: "manage" | "rate" | "display-name";
       request?: string;
       slow?: { channel: number; until: number };
       returned?: { channel: number; text: string };
@@ -438,6 +446,9 @@ export type TextState = {
   pictures: ReadonlySet<number>;
   // Members online, whether or not we see them (see lib/members).
   online: Online;
+  // Display names by user id (null: the server has none, see
+  // lib/displayNames).
+  displayNames: DisplayNames | null;
   // Threads we know (the active ones of the channels we read, and others
   // seen since), those we follow, a channel's archived threads once asked
   // for (pages so far), and the archive time (seconds).
@@ -507,6 +518,7 @@ export const initialTextState: TextState = {
   members: {},
   pictures: new Set(),
   online: {},
+  displayNames: null,
   bios: {},
   threads: {},
   follows: new Set(),
@@ -545,6 +557,7 @@ const statusMap = (list: readonly SessionStatus[]) =>
 const isPlain = (v: PresenceView) => v.status === "online" && !v.emoji && !v.text;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
 const isSpeaker = (v: unknown): v is Speaker => isObj(v) && isNum(v.id) && isStr(v.name);
+const isDisplayName = (v: unknown): v is { id: number } & DisplayName => isObj(v) && isNum(v.id) && isStr(v.name) && typeof v.showHandle === "boolean";
 const isListenOnly = (v: unknown): v is ListenOnlyChannel[] =>
   Array.isArray(v) && v.every((c) => isObj(c) && isNum(c.channel) && Array.isArray(c.speakers) && c.speakers.every(isSpeaker));
 const listenOnlyMap = (cs: ListenOnlyChannel[]) => Object.fromEntries(cs.map((c) => [c.channel, c.speakers]));
@@ -653,7 +666,7 @@ const isMessage = (v: unknown): v is TextMessage =>
   (v.edited === undefined || isNum(v.edited)) &&
   (v.pinned === undefined || isNum(v.pinned)) &&
   (v.reply === undefined ||
-    (isObj(v.reply) && isNum(v.reply.id) && isStr(v.reply.author) && isStr(v.reply.text) && (v.reply.webhook === undefined || typeof v.reply.webhook === "boolean") &&
+    (isObj(v.reply) && isNum(v.reply.id) && isStr(v.reply.author) && (v.reply.authorId === undefined || isNum(v.reply.authorId)) && isStr(v.reply.text) && (v.reply.webhook === undefined || typeof v.reply.webhook === "boolean") &&
       (v.reply.image === undefined || isStr(v.reply.image)))) &&
   (v.upload === undefined || isAttachment(v.upload)) &&
   (v.uploads === undefined || (Array.isArray(v.uploads) && v.uploads.every(isAttachment))) &&
@@ -720,6 +733,7 @@ export const parseServerEvent = (raw: string): ServerEvent | null => {
         ...(removedEmoji ? { removedEmoji } : {}),
         ...(Array.isArray(v.members) && v.members.every(isSpeaker) ? { members: v.members } : {}),
         ...(isObj(v.online) && Object.values(v.online).every(isNum) ? { online: v.online as Online } : {}),
+        ...(Array.isArray(v.displayNames) ? { displayNames: v.displayNames.filter(isDisplayName) } : {}),
         ...(isThreads(v.threads) ? { threads: v.threads } : {}),
         ...(isIds(v.follows) ? { follows: v.follows } : {}),
         ...(isObj(v.channelList) ? { channelList: parseChannelList(v.channelList) } : {}),
@@ -733,6 +747,8 @@ export const parseServerEvent = (raw: string): ServerEvent | null => {
       return isStr(v.name) ? { type: "member", id: v.id, name: v.name } : v.gone === true ? { type: "member", id: v.id } : null;
     case "online":
       return isNum(v.id) ? { type: "online", id: v.id, ...(isNum(v.session) ? { session: v.session } : {}) } : null;
+    case "display-name":
+      return isDisplayName(v) ? { type: "display-name", id: v.id, name: v.name, showHandle: v.showHandle } : null;
     case "bio":
       return isNum(v.user) && isStr(v.text) ? { type: "bio", user: v.user, text: v.text } : null;
     case "emoji": {
@@ -894,7 +910,7 @@ export const parseServerEvent = (raw: string): ServerEvent | null => {
       if (v.about === "slow-mode" && isNum(v.channel) && isNum(v.until)) return { ...error, slow: { channel: v.channel, until: v.until }, ...returned };
       if (v.about === "refused") return { ...error, ...returned };
       if (v.about === "rate") return { ...error, about: v.about, ...(isStr(v.request) && { request: v.request }) };
-      return v.about === "manage" ? { ...error, about: v.about } : error;
+      return v.about === "manage" || v.about === "display-name" ? { ...error, about: v.about } : error;
     }
     case "upload-token":
       return isStr(v.token)
@@ -936,7 +952,7 @@ const merge = (a: readonly TextMessage[] = [], b: readonly TextMessage[]) => {
 
 // The threads messages started (their quote: the message).
 const threadsIn = (ms: readonly TextMessage[]) =>
-  ms.flatMap((m) => (m.thread ? [{ ...m.thread, quote: m.thread.quote ?? { id: m.id, author: m.author, text: m.text } }] : []));
+  ms.flatMap((m) => (m.thread ? [{ ...m.thread, quote: m.thread.quote ?? { id: m.id, author: m.author, ...(m.authorId !== undefined && { authorId: m.authorId }), text: m.text } }] : []));
 
 // Threads after a channel list came: its active ones, and the archived
 // ones we knew of channels in it.
@@ -973,6 +989,7 @@ export const reduceText = (state: TextState, event: ServerEvent): TextState => {
         members: Object.fromEntries((event.members ?? []).map((p) => [p.id, p.name])),
         pictures: new Set((event.members ?? []).flatMap((p) => (p.picture === true ? [p.id] : []))),
         online: event.online ?? {},
+        displayNames: event.displayNames ? Object.fromEntries(event.displayNames.map(({ id, name, showHandle }) => [id, { name, showHandle }])) : null,
         bios: {},
         listenOnly: listenOnlyMap(event.listenOnly ?? []),
         readOnly: listenOnlyMap(event.readOnly ?? []),
@@ -1028,6 +1045,11 @@ export const reduceText = (state: TextState, event: ServerEvent): TextState => {
     case "online": {
       const { [event.id]: _, ...rest } = state.online;
       return { ...state, online: event.session === undefined ? rest : { ...rest, [event.id]: event.session } };
+    }
+    case "display-name": {
+      const { [event.id]: _, ...rest } = state.displayNames ?? {};
+      const { name, showHandle } = event;
+      return { ...state, displayNames: name || showHandle ? { ...rest, [event.id]: { name, showHandle } } : rest };
     }
     case "bio":
       return { ...state, bios: { ...state.bios, [event.user]: event.text } };
@@ -1229,6 +1251,7 @@ export const reduceText = (state: TextState, event: ServerEvent): TextState => {
     case "notice":
       return { ...state, notice: { text: event.message, n: (state.notice?.n ?? 0) + 1 } };
     case "error":
+      if (event.about === "display-name") return state; // next to its field (see connection setDisplayName)
       return event.about === "manage"
         ? { ...state, notice: { text: event.message, n: (state.notice?.n ?? 0) + 1 } }
         : {

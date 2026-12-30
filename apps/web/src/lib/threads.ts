@@ -19,7 +19,7 @@ export type Thread = {
   last: number;
   replies: number;
   archived?: boolean;
-  quote?: { id: number; author: string; text: string };
+  quote?: { id: number; author: string; authorId?: number; text: string };
 };
 
 export type Threads = Readonly<Record<number, Thread>>;
@@ -35,7 +35,7 @@ export const isThread = (v: unknown): v is Thread =>
   isStr(v.author) &&
   (v.authorId === undefined || isNum(v.authorId)) &&
   (v.archived === undefined || typeof v.archived === "boolean") &&
-  (v.quote === undefined || (isObj(v.quote) && isNum(v.quote.id) && isStr(v.quote.author) && isStr(v.quote.text)));
+  (v.quote === undefined || (isObj(v.quote) && isNum(v.quote.id) && isStr(v.quote.author) && (v.quote.authorId === undefined || isNum(v.quote.authorId)) && isStr(v.quote.text)));
 
 export const isThreads = (v: unknown): v is Thread[] => Array.isArray(v) && v.every(isThread);
 
