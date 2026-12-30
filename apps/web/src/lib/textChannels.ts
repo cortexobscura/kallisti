@@ -294,6 +294,8 @@ export type ServerEvent =
   | { type: "message"; message: TextMessage; nonce?: string }
   | { type: "message-edited"; message: TextMessage }
   | { type: "edit-result"; requestId: string; message: number }
+  // A message was pushed to one of our browsers (see lib/pushHold).
+  | { type: "pushed"; message: number; endpoint: string }
   // A message was pinned or unpinned (its pinned field says which).
   | { type: "message-pinned"; message: TextMessage }
   // A channel's pinned messages, the newest pin first.
@@ -868,6 +870,8 @@ export const parseServerEvent = (raw: string): ServerEvent | null => {
       return isMessage(v.message) ? { type: v.type, message: v.message, ...(isStr(v.nonce) ? { nonce: v.nonce } : {}) } : null;
     case "edit-result":
       return isStr(v.requestId) && isNum(v.message) ? { type: "edit-result", requestId: v.requestId, message: v.message } : null;
+    case "pushed":
+      return isNum(v.message) && isStr(v.endpoint) ? { type: "pushed", message: v.message, endpoint: v.endpoint } : null;
     case "message-edited":
     case "message-pinned":
       return isMessage(v.message) ? { type: v.type, message: v.message } : null;
@@ -1239,6 +1243,7 @@ export const reduceText = (state: TextState, event: ServerEvent): TextState => {
             ...(event.returned && { returned: { ...event.returned, n: (state.returned?.n ?? 0) + 1 } }),
           };
     case "edit-result": // requester-only edit confirmation
+    case "pushed": // for the notifications (lib/pushHold)
     case "upload-token": // answered by the connection, not state
     case "typing": // short-lived: the client keeps it (lib/typing)
       return state;

@@ -233,7 +233,7 @@ describe("push from added servers", () => {
       requests.push(`${init?.method ?? "GET"} ${url} ${auth} ${init?.credentials}`);
       return url.endsWith("/api/push") ? new Response(JSON.stringify({ publicKey: KEY })) : new Response(null, { status: 204 });
     });
-    const { dropServerPushes, syncServerPush, turnOffPush } = await import("../src/lib/push");
+    const { dropServerPushes, pushEndpoint, syncServerPush, turnOffPush } = await import("../src/lib/push");
     const prefs = { quiet: [], loud: [], all: [], blocked: [] };
     storage.set("pushOwner", pushOwner(HOME, "lain")); // the home server's push is on
     const scope = serverPushScope(B, HOME);
@@ -241,6 +241,9 @@ describe("push from added servers", () => {
     expect([...regs.keys()]).toEqual([scope]);
     expect(requests).toContain(`POST ${B}/api/push/subscriptions Bearer tb omit`);
     expect(await regs.get(scope)!.pushManager.getSubscription()).not.toBeNull();
+    // Its endpoint is the added server's only (the home has none here).
+    expect(await pushEndpoint(B)).toBe(`https://fcm.googleapis.com/${encodeURIComponent(scope)}`);
+    expect(await pushEndpoint(null)).toBeNull();
     // The home's push off: this one goes too.
     await syncServerPush({ origin: B, token: "tb", name: "lain" }, false, prefs);
     expect(requests).toContain(`DELETE ${B}/api/push/subscriptions Bearer tb omit`);

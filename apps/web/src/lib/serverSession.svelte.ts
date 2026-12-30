@@ -4,6 +4,7 @@ import type { Credentials } from "./connection.svelte";
 import type { Drafts } from "./composer";
 import { certificateProblem, type CertificateProblem } from "./desktop";
 import { createPendingFiles, indexedDbStore } from "./pendingFiles";
+import { createPushHold } from "./pushHold";
 import type { PreviewSource } from "./linkPreview";
 import { loadPlace, placeKey, savePlace, type Place } from "./place";
 import { bridgeFailed } from "./desktop";
@@ -86,6 +87,9 @@ export const createServerSession = <C extends SessionConnection>(deps: SessionDe
   let drafts = $state.raw<Drafts>({ value: new Map() });
   // Files picked but not sent, by chat: also over reloads (see lib/pendingFiles).
   let pendingFiles = $state.raw(createPendingFiles(null, ""));
+  // Notifications that wait for word of a push: over reconnects, not over
+  // a logout or another login.
+  const pushHold = createPushHold();
   const placeKeyOf = (c: Credentials) => placeKey(deps.site(), c.server ?? "", c.username);
   const streamsKeyOf = (c: Credentials) => `streams:${placeKeyOf(c)}`;
 
@@ -239,6 +243,7 @@ export const createServerSession = <C extends SessionConnection>(deps: SessionDe
     const mine = ++starts;
     stopReconnecting();
     if (fresh) {
+      pushHold.clear();
       // After a refresh: back where this tab was (see lib/place).
       place = loadPlace(deps.tabStorage(), placeKeyOf(c));
       drafts = { value: new Map() };
@@ -255,6 +260,7 @@ export const createServerSession = <C extends SessionConnection>(deps: SessionDe
   const dispose = () => {
     disposed = true;
     starts++;
+    pushHold.clear();
     stopReconnecting();
     disposeEffects();
   };
@@ -302,6 +308,7 @@ export const createServerSession = <C extends SessionConnection>(deps: SessionDe
     get pendingFiles() {
       return pendingFiles;
     },
+    pushHold,
     // Connects with these credentials (a login: fresh drafts and files);
     // a refusal of the address throws (for the login screen).
     start: (c: Credentials) => begin(c, true),
@@ -314,6 +321,7 @@ export const createServerSession = <C extends SessionConnection>(deps: SessionDe
     // Ends it: no connection, nothing to come back to.
     leave: () => {
       starts++;
+      pushHold.clear();
       stopReconnecting();
       connection?.close();
       connection = null;

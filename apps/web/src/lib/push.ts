@@ -146,6 +146,11 @@ const subscribe = (t: Target, owner: string, prefs: PushPrefs) => {
 export const pushIsOn = async (base: string, name: string) =>
   safeGet(localStore(), OWNER_KEY) === pushOwner(base, name) && !!(await (await registration())?.pushManager.getSubscription());
 
+// This browser's subscription to a server's pushes, as the server names it
+// (null: none). added: an added server's origin (null: the home server).
+export const pushEndpoint = async (added: string | null): Promise<string | null> =>
+  (await (await registration(added === null ? "/" : serverPushScope(added, location.origin)))?.pushManager.getSubscription())?.endpoint ?? null;
+
 // Push turned on or off here (added servers follow; see App).
 const changed = () => void globalThis.dispatchEvent?.(new Event("kallisti-push"));
 

@@ -2,6 +2,7 @@
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServerSession } from "../src/lib/serverSession.svelte";
+import { PUSH_WAIT_MS } from "../src/lib/pushHold";
 import { fakeConnection, type FakeConnection } from "./helpers/fakeConnection.svelte";
 
 const credentials = { username: "alice" };
@@ -155,6 +156,34 @@ describe("a server session", () => {
     expect(session.place).toEqual(place);
     expect(session.streams).toBe(streams);
     session.dispose();
+  });
+
+  it("keeps held notifications over a reconnect, not over a logout, another login or its end", async () => {
+    const held = async (then: (s: ReturnType<typeof setup>) => unknown) => {
+      const s = setup();
+      await s.session.start(credentials);
+      await settle();
+      s.made[0]!.sync();
+      const show = vi.fn();
+      s.session.pushHold.showWith(show);
+      s.session.pushHold.hold(7, { title: "bob", body: "hi", channel: 3 }, async () => "https://fcm.googleapis.com/mine");
+      await then(s);
+      await vi.advanceTimersByTimeAsync(PUSH_WAIT_MS);
+      s.session.dispose();
+      return show.mock.calls.length;
+    };
+    const reconnect = async ({ session, made }: ReturnType<typeof setup>) => {
+      made[0]!.drop();
+      flushSync();
+      await settle();
+      made[1]!.sync();
+      await settle();
+      expect(session.connection).toBe(made[1]);
+    };
+    expect(await held(reconnect)).toBe(1);
+    expect(await held(({ session }) => session.leave())).toBe(0);
+    expect(await held(({ session }) => session.start({ username: "bob" }))).toBe(0);
+    expect(await held(({ session }) => session.close())).toBe(0);
   });
 
   it("close ends everything and closes the connection", async () => {

@@ -37,6 +37,15 @@ const msg = (id: number, channel = 1, author = "alice"): TextMessage => ({
   at: id * 1000,
 });
 
+describe("pushed", () => {
+  it("names the message and the browser, and changes no state", () => {
+    const ev = parseServerEvent('{"type":"pushed","message":7,"endpoint":"https://fcm.googleapis.com/x"}');
+    expect(ev).toEqual({ type: "pushed", message: 7, endpoint: "https://fcm.googleapis.com/x" });
+    expect(reduceText(initialTextState, ev!)).toBe(initialTextState);
+    expect(parseServerEvent('{"type":"pushed","message":7}')).toBeNull();
+  });
+});
+
 describe("parseServerEvent", () => {
   it("keeps a rate limit error of a background request out of the error line", () => {
     const ev = parseServerEvent('{"type":"error","message":"too many requests, slow down","about":"rate"}');

@@ -119,7 +119,8 @@
   import { keepShown, moveOwn, ownView, pruned, shownBeside, toggleHidden, voiceBeside, type ChannelList, type ListKind } from "../lib/channelList";
   import { forgetPref, isMuted, mutedIds, notifies, prefOf, pushLists, setThreadPref, withoutMuted, withParents, type ChannelPref } from "../lib/channelPrefs";
   import { closeDirect, quietDirects, reopenDirect, togglePin, visibleDirects } from "../lib/directList";
-  import { browserPushSupport, syncPush, type PushPrefs } from "../lib/push";
+  import { browserPushSupport, pushEndpoint, syncPush, type PushPrefs } from "../lib/push";
+  import { createPushHold, type Note, type PushHold } from "../lib/pushHold";
   import { previewKey, previewsToAsk } from "../lib/linkPreview";
   import { fileLinksToAsk, linkKey } from "../lib/fileLinks";
   import { shouldSendTyping, stoppedTyping, typed, typingNames, typingText, type Typers } from "../lib/typing";
@@ -190,6 +191,7 @@
     site = location.origin,
     drafts = { value: new Map() },
     pendingFiles,
+    pushHold = createPushHold(),
     streams = { watching: [], lost: [] },
     openSettings = false,
     onSettingsOpened,
@@ -231,6 +233,8 @@
     // caller, so that they outlive a reconnect.
     drafts?: Drafts;
     pendingFiles?: PendingFiles;
+    // Notifications that wait for word of a push: kept the same way.
+    pushHold?: PushHold;
     // The streams watched, over reconnects and reloads (see lib/stream/rewatch).
     streams?: StreamMemory;
     // Open the settings at once (back from a fediverse login for them).
@@ -1198,14 +1202,36 @@
       leader = null;
     };
   });
-  const notify = (title: string, body: string, open: boolean, onOpen: () => void) => {
+  const mayNotify = (open: boolean) => {
     const visible = active && chatSeen({ visible: document.visibilityState === "visible", focused: document.hasFocus(), desktop: isDesktop() });
-    const enabled = prefs.notifications;
-    if (leader?.leads() !== false && shouldNotify({ enabled, permission: notifications.permission(), visible, deaf: me?.selfDeaf ?? false, dnd, open }))
-      notifications.show(title, body, () => (onShow?.(), onOpen()));
+    return shouldNotify({ enabled: prefs.notifications, permission: notifications.permission(), visible, deaf: me?.selfDeaf ?? false, dnd, open });
+  };
+  const notify = (title: string, body: string, onOpen: () => void) => notifications.show(title, body, () => (onShow?.(), onOpen()));
+  // A stored message's, by the state now.
+  const mayNote = (n: Note) => mayNotify(chatId === n.channel || threadId === n.channel);
+  const showNote = (n: Note) => {
+    const peer = text.directs[n.channel];
+    const textChannel = text.channels.find((c) => c.id === n.channel);
+    const th = text.threads[n.channel];
+    notify(n.title, n.body, () => {
+      if (peer) openDirect(peer);
+      else if (textChannel) show({ kind: "text", id: textChannel.id });
+      else if (th) openThread(th);
+    });
+  };
+  // While we are away, it waits for the server's word whether this browser
+  // got a push for it (see lib/pushHold). Without one, the rules count
+  // again as they are then; not who leads: a tab that took over meanwhile
+  // did not hold it, so nobody would show it.
+  $effect(() => pushHold.showWith((n) => mayNote(n) && showNote(n)));
+  const noteMessage = (message: number, n: Note) => {
+    if (leader?.leads() === false || !mayNote(n)) return;
+    if (away) pushHold.hold(message, n, () => pushEndpoint(pushSync ? site : null));
+    else showNote(n);
   };
   $effect(() =>
     connection.onTextEvent((ev) => {
+      if (ev.type === "pushed") pushHold.pushed(ev.message, ev.endpoint);
       if (ev.type !== "message" || !me) return;
       const m = ev.message;
       const own = m.author.toLowerCase() === me.name.toLowerCase();
@@ -1213,18 +1239,14 @@
       const peer = text.directs[m.channel];
       if (peer) {
         if (isMuted(prefIn(m.channel), Date.now())) return;
-        notify(peer.name, notificationBody(previewText(m.text)), chatId === m.channel, () => openDirect(peer));
+        noteMessage(m.id, { title: peer.name, body: notificationBody(previewText(m.text)), channel: m.channel });
         return;
       }
       // By the chat's setting (see lib/channelPrefs); not our own.
       const mentioned = pingsMe(escapeHtml(m.text), m.author, replyPing(m), me.name, m.mentionAll);
       if (!notifies(prefIn(m.channel), mentioned, Date.now())) return;
-      const textChannel = text.channels.find((c) => c.id === m.channel);
-      const th = text.threads[m.channel];
-      notify(t("client.notificationTitle", { author: m.author || t("client.serverFallback"), place: whereOf(m) }), previewText(m.text).trim().slice(0, 140), chatId === m.channel || threadId === m.channel, () => {
-        if (textChannel) show({ kind: "text", id: textChannel.id });
-        else if (th) openThread(th);
-      });
+      const title = t("client.notificationTitle", { author: m.author || t("client.serverFallback"), place: whereOf(m) });
+      noteMessage(m.id, { title, body: previewText(m.text).trim().slice(0, 140), channel: m.channel });
     }),
   );
   let privateSeen: Record<string, number> = untrack(() => ({ ...server.privateCounts })); // counts so far
@@ -1235,8 +1257,8 @@
         if (n <= (privateSeen[peer] ?? 0) || blocked(peer)) continue;
         const last = privateMessagesWith(server, peer).at(-1);
         const user = Object.values(server.users).find((u) => u.name === peer);
-        if (last)
-          notify(peer, notificationBody(last.text), dm?.name === peer, () => {
+        if (last && leader?.leads() !== false && mayNotify(dm?.name === peer))
+          notify(peer, notificationBody(last.text), () => {
             if (user) show({ kind: "dm", session: user.session, name: peer, userId: user.userId });
           });
       }
