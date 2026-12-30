@@ -33,7 +33,8 @@ type wireMember struct {
 func (h *Hub) members() []wireMember {
 	isGuest, pictures := h.isGuest(), h.voice.Pictures()
 	out := []wireMember{}
-	for id, name := range h.voice.Users() {
+	users, _ := h.voice.Users()
+	for id, name := range users {
 		if !isGuest(name) {
 			out = append(out, wireMember{id, name, pictures[id]})
 		}
@@ -116,7 +117,8 @@ func (h *Hub) AccountPermanent(name string) {
 	if h.voice == nil {
 		return
 	}
-	for id, n := range h.voice.Users() {
+	users, _ := h.voice.Users()
+	for id, n := range users {
 		if names.Key(n) == names.Key(name) {
 			h.UserChanged(id, n)
 			return

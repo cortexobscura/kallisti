@@ -144,7 +144,8 @@ func (h *Hub) threadFollowers(author mumble.Identity, ch chat, m store.Message) 
 	}
 	m.MentionAll = ""
 	text := strings.ToLower(m.Text)
-	for user, name := range h.voice.Users() {
+	users, _ := h.voice.Users()
+	for user, name := range users {
 		// Most users are not named: no pattern for them.
 		answered := answers(m, names.Key(name))
 		if !answered && !strings.Contains(text, "@"+strings.ToLower(name)) {

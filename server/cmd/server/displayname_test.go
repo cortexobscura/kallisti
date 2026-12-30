@@ -58,8 +58,8 @@ func TestDisplayNameOnTheBuiltInServer(t *testing.T) {
 		t.Fatalf("got %v", m)
 	}
 	// Mumble, the registration and the web account know only bob.
-	if n := s.b.srv.Users()[user]; n != "bob" {
-		t.Fatalf("registration %q", n)
+	if users, err := s.b.srv.Users(); err != nil || users[user] != "bob" {
+		t.Fatalf("registrations %v %v", users, err)
 	}
 	if o := s.b.srv.Online()[user]; o.Name != "bob" {
 		t.Fatalf("online as %q", o.Name)

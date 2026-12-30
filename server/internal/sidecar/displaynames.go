@@ -93,17 +93,21 @@ func (h *Hub) displayNameList() []wireDisplayName {
 }
 
 // syncDisplayNames tells everyone what changed in how users are shown
-// since last told. Under statusMu, so ready and these events keep their
-// order.
-func (h *Hub) syncDisplayNames() {
+// since last told. When the database cannot be read (false), all stays as
+// it was told. Under statusMu, so ready and these events keep their order.
+func (h *Hub) syncDisplayNames() bool {
 	display, err := h.store.DisplayNames()
 	if err != nil {
 		slog.Error("display names", "err", err)
-		return
+		return false
 	}
 	var now map[uint32]wireDisplayName
 	if len(display) > 0 {
-		now = displayNames(h.voice.Users(), display)
+		users, err := h.voice.Users()
+		if err != nil {
+			return false
+		}
+		now = displayNames(users, display)
 	}
 	old := h.displayNames
 	h.displayNames = now
@@ -117,6 +121,7 @@ func (h *Hub) syncDisplayNames() {
 			h.sendDisplayName(wireDisplayName{ID: id})
 		}
 	}
+	return true
 }
 
 func (h *Hub) sendDisplayName(v wireDisplayName) {
@@ -151,6 +156,8 @@ func (h *Hub) ownAccount(id mumble.Identity) (store.Account, bool) {
 	return acc, ok && user == id.UserID
 }
 
+const cannotCheck = "cannot check the display name"
+
 // checkDisplayName is a requested display name as it is kept, or why the
 // account cannot have it. "" and the own handle: none.
 func (h *Hub) checkDisplayName(acc store.Account, raw string) (name, why string) {
@@ -169,9 +176,13 @@ func (h *Hub) checkDisplayName(acc store.Account, raw string) (name, why string)
 	handles, err := h.store.AccountNames()
 	if err != nil {
 		slog.Error("account names", "err", err)
-		return "", "cannot check the display name"
+		return "", cannotCheck
 	}
-	for _, n := range h.voice.Users() {
+	users, err := h.voice.Users()
+	if err != nil {
+		return "", cannotCheck
+	}
+	for _, n := range users {
 		handles = append(handles, n)
 	}
 	own, looks := names.Key(acc.Name), names.Looks(name)
@@ -207,7 +218,12 @@ func (c *Conn) setDisplayName(id mumble.Identity, raw string) {
 	}
 	h.statusMu.Lock()
 	defer h.statusMu.Unlock()
-	if _, ok := h.voice.Users()[id.UserID]; !ok { // deleted meanwhile
+	users, err := h.voice.Users()
+	if err != nil {
+		refuse(cannotCheck)
+		return
+	}
+	if _, ok := users[id.UserID]; !ok { // deleted meanwhile
 		refuse("only accounts can have a display name, not guests")
 		return
 	}
@@ -226,7 +242,10 @@ func (c *Conn) setDisplayName(id mumble.Identity, raw string) {
 		return
 	}
 	before := h.displayNames[id.UserID]
-	h.syncDisplayNames()
+	if !h.syncDisplayNames() {
+		refuse("the display name is stored, but cannot be shown yet")
+		return
+	}
 	if v := h.displayNames[id.UserID]; v == before {
 		v.Type, v.ID = "display-name", id.UserID
 		c.send(v)

@@ -19,6 +19,8 @@ import (
 // fakeVoice: session 1 may use every channel; session 2 not channel 9.
 type fakeVoice struct {
 	mu sync.Mutex
+	// usersFail: this call of Users fails.
+	usersFail func() bool
 	// duringRecover runs inside MayRecover (roles change meanwhile).
 	duringRecover func()
 	homes         homes.Rules

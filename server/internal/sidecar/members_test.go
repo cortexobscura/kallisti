@@ -1,6 +1,7 @@
 package sidecar
 
 import (
+	"errors"
 	"maps"
 	"reflect"
 	"testing"
@@ -9,7 +10,12 @@ import (
 	"kallisti.chat/server/internal/store"
 )
 
-func (f *fakeVoice) Users() map[uint32]string  { return maps.Clone(f.names) }
+func (f *fakeVoice) Users() (map[uint32]string, error) {
+	if f.usersFail != nil && f.usersFail() {
+		return nil, errors.New("no database")
+	}
+	return maps.Clone(f.names), nil
+}
 func (f *fakeVoice) Bio(user uint32) string    { return f.bios[user] }
 func (f *fakeVoice) Pictures() map[uint32]bool { return maps.Clone(f.pictures) }
 

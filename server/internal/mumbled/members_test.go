@@ -40,7 +40,7 @@ func TestUsersChangesAreReported(t *testing.T) {
 	joined(t, webClient(t, s, Origin{Host: netip.MustParseAddr("203.0.113.5"), Account: &WebAccount{Name: "Bob", CertHash: "b0b"}}, "Bob"))
 	bob, _ := db.UserByHash("b0b")
 	expectEvent(t, events, fmt.Sprint(bob.ID, " Bob"))
-	if users := s.Users(); len(users) != 2 || users[aliceID] != "alice" || users[bob.ID] != "Bob" {
+	if users, _ := s.Users(); len(users) != 2 || users[aliceID] != "alice" || users[bob.ID] != "Bob" {
 		t.Fatalf("users %v", users) // SuperUser is not listed
 	}
 	// An admin renames and removes registrations.
@@ -48,7 +48,7 @@ func TestUsersChangesAreReported(t *testing.T) {
 	expectEvent(t, events, fmt.Sprint(aliceID, " Alicia"))
 	su.send(mumble.TypeUserList, &pb.UserList{Users: []*pb.UserList_User{{UserId: proto.Uint32(aliceID)}}})
 	expectEvent(t, events, fmt.Sprint(aliceID, " "))
-	if users := s.Users(); len(users) != 1 {
+	if users, _ := s.Users(); len(users) != 1 {
 		t.Fatalf("after removal: %v", users)
 	}
 }
@@ -74,6 +74,19 @@ func TestNewUsersAreOnlineWhenReported(t *testing.T) {
 	want := map[uint32]OnlineUser{aliceID: {"alice", alice.session}, bobReg.ID: {"Bob", bob.session}}
 	if got := s.Online(); !maps.Equal(got, want) {
 		t.Fatalf("online %v, want %v", got, want)
+	}
+}
+
+// An unreadable database is not a server without users.
+func TestUsersReportsAReadError(t *testing.T) {
+	db := testDB(t)
+	s := &Server{cfg: Config{DB: db}}
+	if users, err := s.Users(); err != nil || len(users) != 0 {
+		t.Fatalf("no users: %v %v", users, err)
+	}
+	db.db.Close()
+	if users, err := s.Users(); err == nil {
+		t.Fatalf("closed database: %v", users)
 	}
 }
 

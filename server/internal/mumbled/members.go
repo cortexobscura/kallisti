@@ -5,20 +5,22 @@ import "log/slog"
 // Registered users for the Kallisti member list, which shows them while
 // they are offline too (see Config.OnUserChanged).
 
-// Users: the names of the registered users but SuperUser, by id.
-func (s *Server) Users() map[uint32]string {
+// Users: the names of the registered users but SuperUser, by id. An error
+// is logged here.
+func (s *Server) Users() (map[uint32]string, error) {
 	out := map[uint32]string{}
 	if s.cfg.DB == nil {
-		return out
+		return out, nil
 	}
 	users, err := s.cfg.DB.Users()
 	if err != nil {
 		slog.Error("listing users", "err", err)
+		return nil, err
 	}
 	for _, r := range users {
 		out[r.ID] = r.Name
 	}
-	return out
+	return out, nil
 }
 
 // Pictures: the registered users with a saved avatar that Avatars serves

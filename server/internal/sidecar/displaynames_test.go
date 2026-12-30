@@ -38,7 +38,7 @@ func nameHub(t *testing.T) (*Hub, *fakeVoice) {
 		if names.Key(name) == "carol" {
 			return 0, false
 		}
-		for id, n := range v.Users() {
+		for id, n := range v.names {
 			if names.Key(n) == names.Key(name) {
 				return id, true
 			}
@@ -391,6 +391,57 @@ func TestDecoratedNamesShowTheHandle(t *testing.T) {
 	v.names[10] = "lain"
 	h.UserChanged(10, "lain")
 	shown(both)
+}
+
+// While the registrations cannot be read, nobody loses a display name and
+// nobody gets an unchecked one.
+func TestDisplayNamesWithoutTheDatabase(t *testing.T) {
+	h, v := nameHub(t)
+	lain, bob := joinUser(t, h, 1, 10, "lain"), joinUser(t, h, 2, 20, "bob")
+	setName(lain, "Lain Iwakura")
+	expectName(t, lain, 10, "Lain Iwakura", false)
+	expectName(t, bob, 10, "Lain Iwakura", false)
+	want := []any{map[string]any{"id": 10.0, "name": "Lain Iwakura", "showHandle": false}}
+	refused := func(why string) {
+		t.Helper()
+		if m := next(t, bob); m["type"] != "error" || m["about"] != "display-name" || m["message"] != why {
+			t.Fatalf("got %v, want %q", m, why)
+		}
+	}
+	// failAt: only this read fails (0: the next one).
+	failAt := func(read int) {
+		v.usersFail = func() bool { read--; return read == -1 }
+	}
+
+	failAt(0)
+	h.displayNamesChanged(50, false)
+	empty(t, lain)
+	empty(t, bob)
+	if list := readyNames(t, h); !reflect.DeepEqual(list, want) {
+		t.Fatalf("after a failed sync: %v", list)
+	}
+	for reads := range 2 { // the check itself, then whether the user is still there
+		failAt(reads)
+		setName(bob, "carol ✨")
+		refused(cannotCheck)
+	}
+	failAt(0)
+	setName(bob, "carol") // a Mumble user's name, only known from there
+	refused(cannotCheck)
+	if list, _ := h.store.DisplayNames(); len(list) != 1 {
+		t.Fatalf("stored %v", list)
+	}
+	// Stored, then not told: no answer with the old name.
+	failAt(2)
+	setName(bob, "Bobby")
+	refused("the display name is stored, but cannot be shown yet")
+	empty(t, lain)
+
+	v.usersFail = nil
+	h.displayNamesChanged(50, false)
+	expectName(t, lain, 20, "Bobby", false)
+	expectName(t, bob, 20, "Bobby", false)
+	empty(t, lain)
 }
 
 func BenchmarkDisplayNames(b *testing.B) {
