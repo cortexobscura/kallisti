@@ -33,8 +33,8 @@ type wireDisplayName struct {
 	Type string `json:"type,omitempty"`
 	ID   uint32 `json:"id"`
 	Name string `json:"name"` // "": none
-	// Others are shown with a name that looks the same, or have it as
-	// their handle: show the handle too.
+	// Others are shown with a name that looks the same but for decoration
+	// ("lain ✨"), or have it as their handle: show the handle too.
 	ShowHandle bool `json:"showHandle"`
 }
 
@@ -48,7 +48,7 @@ func displayNames(handles, display map[uint32]string) map[uint32]wireDisplayName
 	for id := range handles {
 		if name := display[id]; name != "" {
 			out[id] = wireDisplayName{ID: id, Name: name}
-			for _, look := range names.Looks(name) {
+			for _, look := range names.Bare(name) {
 				byDisplay[look]++
 			}
 		}
@@ -58,7 +58,7 @@ func displayNames(handles, display map[uint32]string) map[uint32]wireDisplayName
 	}
 	for id, handle := range handles {
 		_, named := out[id]
-		for _, look := range names.Looks(handle) {
+		for _, look := range names.Bare(handle) {
 			byHandle[look]++
 			if !named && byDisplay[look] > 0 {
 				out[id] = wireDisplayName{ID: id, ShowHandle: true}
@@ -69,8 +69,8 @@ func displayNames(handles, display map[uint32]string) map[uint32]wireDisplayName
 		if v.Name == "" {
 			continue
 		}
-		own := names.Looks(handles[id])
-		for _, look := range names.Looks(v.Name) {
+		own := names.Bare(handles[id])
+		for _, look := range names.Bare(v.Name) {
 			others := byDisplay[look] - 1 + byHandle[look]
 			if slices.Contains(own, look) {
 				others--

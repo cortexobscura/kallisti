@@ -326,7 +326,7 @@ func TestDisplayNameOfARemoteAccount(t *testing.T) {
 }
 
 func TestShowHandle(t *testing.T) {
-	handles := map[uint32]string{1: "lain", 2: "bob", 3: "carol", 4: "1ain", 5: "eve", 6: "Ian"}
+	handles := map[uint32]string{1: "lain", 2: "bob", 3: "carol", 4: "1ain", 5: "eve", 6: "Ian", 7: "zoe."}
 	for _, c := range []struct {
 		what    string
 		display map[uint32]string
@@ -346,6 +346,14 @@ func TestShowHandle(t *testing.T) {
 		{"the own handle in capitals", map[uint32]string{5: "EVE", 3: "CAROL"}, map[uint32]bool{3: false, 5: false}},
 		{"a handle with a capital I", map[uint32]string{2: "Lan"}, map[uint32]bool{2: true, 6: true}},
 		{"the own handle with a capital I", map[uint32]string{6: "IAN"}, map[uint32]bool{6: false}},
+		{"a decorated handle", map[uint32]string{2: "eve ✨"}, map[uint32]bool{2: true, 5: true}},
+		{"a decorated display name", map[uint32]string{2: "Sam", 3: "[S a m]"}, map[uint32]bool{2: true, 3: true}},
+		{"decorated in two ways", map[uint32]string{2: "Sam ✨", 3: "~Sam~"}, map[uint32]bool{2: true, 3: true}},
+		{"the own handle, decorated", map[uint32]string{2: "bob ✨"}, map[uint32]bool{2: false}},
+		{"a handle with a dot", map[uint32]string{2: "Zoe"}, map[uint32]bool{2: true, 7: true}},
+		{"only emoji", map[uint32]string{2: "✨", 3: "👑", 5: "..."}, map[uint32]bool{2: false, 3: false, 5: false}},
+		{"the same emoji", map[uint32]string{2: "✨", 3: "✨"}, map[uint32]bool{2: true, 3: true}},
+		{"marks are part of letters", map[uint32]string{2: "कि ✨", 3: "की"}, map[uint32]bool{2: false, 3: false}},
 		{"a handle seen as l", map[uint32]string{2: "Iain"}, map[uint32]bool{1: true, 2: true, 4: true}},
 	} {
 		got := map[uint32]bool{}
@@ -358,6 +366,44 @@ func TestShowHandle(t *testing.T) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %v, want %v", c.what, got, c.want)
 		}
+	}
+}
+
+// A decorated name is allowed, and shown with the handle whichever of the
+// two came first.
+func TestDecoratedNamesShowTheHandle(t *testing.T) {
+	h, v := nameHub(t)
+	bob := joinUser(t, h, 1, 20, "bob")
+	shown := func(want map[uint32]wireDisplayName) {
+		t.Helper()
+		h.statusMu.Lock()
+		defer h.statusMu.Unlock()
+		if !reflect.DeepEqual(h.displayNames, want) {
+			t.Fatalf("got %v, want %v", h.displayNames, want)
+		}
+	}
+	setName(bob, "lain ✨")
+	both := map[uint32]wireDisplayName{10: {ID: 10, ShowHandle: true}, 20: {ID: 20, Name: "lain ✨", ShowHandle: true}}
+	shown(both)
+	delete(v.names, 10)
+	h.UserChanged(10, "")
+	shown(map[uint32]wireDisplayName{20: {ID: 20, Name: "lain ✨"}})
+	v.names[10] = "lain"
+	h.UserChanged(10, "lain")
+	shown(both)
+}
+
+func BenchmarkDisplayNames(b *testing.B) {
+	for _, form := range []string{"User Number %d", "User ✨ %d"} {
+		handles, display := map[uint32]string{}, map[uint32]string{}
+		for id := range uint32(1000) {
+			handles[id], display[id] = fmt.Sprint("user-", id), fmt.Sprintf(form, id)
+		}
+		b.Run(form, func(b *testing.B) {
+			for b.Loop() {
+				displayNames(handles, display)
+			}
+		})
 	}
 }
 
