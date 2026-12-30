@@ -30,6 +30,9 @@ export default {
   "settings.logOut": "ログアウト",
   "settings.footer": "Kallisti: Mumble のサーバーとクライアント。{link}",
 
+  "settings.displayName": "表示名",
+  "settings.displayNameHint":
+    "ほかの人には、あなたの名前 @{handle} の代わりに表示されます。ログインとメンションには引き続き @{handle} を使います。Mumble アプリにも @{handle} が表示されます。",
   "settings.aboutMe": "自己紹介",
   "settings.bioHint": "サーバーの全員に表示されます。Mumble アプリでも表示されます。",
   "settings.myEmoji": "マイ絵文字",

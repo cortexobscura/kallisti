@@ -30,6 +30,9 @@ export default {
   "settings.logOut": "登出",
   "settings.footer": "Kallisti：Mumble 伺服器與用戶端。{link}",
 
+  "settings.displayName": "顯示名稱",
+  "settings.displayNameHint":
+    "其他人會看到它，而不是你的名字 @{handle}。登入和提及仍使用 @{handle}，Mumble 應用程式也顯示 @{handle}。",
   "settings.aboutMe": "關於我",
   "settings.bioHint": "伺服器上的所有人都看得到，Mumble 應用程式中也是。",
   "settings.myEmoji": "我的表情符號",

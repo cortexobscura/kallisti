@@ -31,6 +31,9 @@ export default {
   "settings.footer": "Kallisti: a Mumble server and client. {link}",
 
   // Profile.
+  "settings.displayName": "Display name",
+  "settings.displayNameHint":
+    "Others see it in place of your name @{handle}. You still log in with @{handle}, mentions use it, and Mumble apps show it.",
   "settings.aboutMe": "About me",
   "settings.bioHint": "Everyone on the server sees it, in Mumble apps too.",
   "settings.myEmoji": "My emoji",

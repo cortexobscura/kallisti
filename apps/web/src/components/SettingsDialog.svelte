@@ -3,11 +3,14 @@
   import { GROUP_TITLES, sectionsFor, type SectionId } from "../lib/settingsSections";
   import CategoryDialog from "./CategoryDialog.svelte";
   import ProfilePicture from "./ProfilePicture.svelte";
+  import DisplayName from "./DisplayName.svelte";
+  import UserName from "./UserName.svelte";
   import EmojiList from "./EmojiList.svelte";
   import { BIO_MAX, bioToSave } from "../lib/bio";
   import { notifier, permissionNote, type Permission } from "../lib/notify";
   import { browserPushSupport, pushIsOn, turnOffPush, turnOnPush, type PushPrefs } from "../lib/push";
   import { needsReauth, type AccountActions } from "../lib/accounts";
+  import { shownNamesFor } from "../lib/displayNames";
   import { handleHost } from "../lib/fedi";
   import { i18n, t } from "../lib/i18n.svelte";
   import { around, LOCALE_NAMES, LOCALES, type Language } from "../lib/i18n";
@@ -44,6 +47,7 @@
     account,
     push,
     profile,
+    displayName,
     bio,
     emoji,
     phone = false,
@@ -71,6 +75,8 @@
     push?: { base: string; name: string; prefs: PushPrefs };
     // Our avatar picture.
     profile?: ComponentProps<typeof ProfilePicture>;
+    // Our display name (accounts, where the server has them).
+    displayName?: ComponentProps<typeof DisplayName>;
     // Our bio as plain text (loading: a long one is not here yet).
     bio?: { text: string; loading: boolean; onSave: (text: string) => void };
     // Our personal emoji (registered users but guests).
@@ -83,6 +89,7 @@
     qualityLimits?: QualityLimits;
   } = $props();
 
+  const names = shownNamesFor();
   // The categories (see CategoryDialog), and the one open.
   const sections = $derived(sectionsFor({ profile: !!(profile || bio || emoji), account: !!account }).map((s) => ({ ...s, title: t(s.title) })));
   const groupTitles = $derived({ user: t(GROUP_TITLES.user), app: t(GROUP_TITLES.app) });
@@ -220,7 +227,7 @@
   {#snippet menuTop(open: (id: SectionId) => void)}
     {#if phone && profile}
       <button class="me" onclick={() => open("profile")}>
-        <span class="me-name">{profile.name}</span>
+        <span class="me-name"><UserName name={profile.name} shown={names().byHandle(profile.name)} /></span>
         <span class="me-edit">{t("settings.editProfile")}</span>
       </button>
     {/if}
@@ -238,6 +245,8 @@
   {#snippet content(id: SectionId)}
     {#if id === "profile"}
       {#if profile}<ProfilePicture {...profile} />{/if}
+
+      {#if displayName}<DisplayName {...displayName} />{/if}
 
       {#if bio}
         <label class="bio">
@@ -701,6 +710,7 @@
     text-align: left;
   }
   .me-name {
+    min-width: 0;
     font-weight: 700;
     color: var(--text);
   }

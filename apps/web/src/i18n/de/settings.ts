@@ -30,6 +30,9 @@ export default {
   "settings.logOut": "Abmelden",
   "settings.footer": "Kallisti: ein Mumble-Server und -Client. {link}",
 
+  "settings.displayName": "Anzeigename",
+  "settings.displayNameHint":
+    "Andere sehen ihn statt deines Namens @{handle}. Zum Anmelden, für Erwähnungen und in Mumble-Apps bleibt es bei @{handle}.",
   "settings.aboutMe": "Über mich",
   "settings.bioHint": "Alle auf dem Server sehen es, auch in Mumble-Apps.",
   "settings.myEmoji": "Meine Emoji",

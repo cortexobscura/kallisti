@@ -2436,6 +2436,9 @@
       registered: me.userId !== null,
       onSet: connection.setTexture,
     }}
+    displayName={me?.userId != null && text.displayNames && connection.account && me.userId in text.members
+      ? { handle: me.name, current: text.displayNames[me.userId]?.name ?? "", onSave: connection.setDisplayName }
+      : undefined}
     bio={me && {
       text: htmlToLines(me.comment),
       loading: commentMissing(me),
