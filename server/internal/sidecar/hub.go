@@ -29,6 +29,7 @@ import (
 	"kallisti.chat/server/internal/mumble"
 	"kallisti.chat/server/internal/onetime"
 	"kallisti.chat/server/internal/push"
+	"kallisti.chat/server/internal/stafflog"
 	"kallisti.chat/server/internal/store"
 )
 
@@ -105,6 +106,9 @@ type Voice interface {
 	GuestMayRead(channel uint32) bool
 	// UserBanned: a registered user is banned (it gets no pushes).
 	UserBanned(user uint32) bool
+	// UserIsAdmin: a registered user is an admin and not banned, also when
+	// it is not connected (the disk warning's push).
+	UserIsAdmin(user uint32) bool
 	Private() []PrivateChannel
 	// InPrivate: the user is a member of a private channel (also by its
 	// category), not counting staff.
@@ -289,6 +293,7 @@ type Hub struct {
 	categories []wireCategory
 	mu         sync.Mutex
 	// One channel change at a time: store, reload and broadcast in order.
+	// Also of some settings, so that a change is told from none.
 	manageMu sync.Mutex
 	// Guest messages of this run: message id -> voice server session (see
 	// wrote).
@@ -355,6 +360,11 @@ type Hub struct {
 	stickers   []wireSticker
 	stickersMu sync.Mutex
 	slow       slowPosts // see slowmode.go
+	// The uploads' disk while it is nearly full (nil: it is not), and for
+	// how many checks (see disk.go).
+	diskMu     sync.Mutex
+	disk       *diskSpace
+	diskChecks int
 }
 
 // tokenKind: what an upload token is for. It is redeemed only as that
@@ -380,8 +390,10 @@ type tokenUser struct {
 }
 
 type uploadToken struct {
-	kind    tokenKind
-	author  string
+	kind   tokenKind
+	author string
+	// Who that is, for the lines about changes by staff.
+	by      mumble.Identity
 	emoji   string         // emojiToken, userEmojiToken: its name
 	user    uint32         // userEmojiToken
 	sticker *store.Sticker // stickerToken: the sticker to add
@@ -455,6 +467,7 @@ type Conn struct {
 	// correlation as errors from changeMessage. Results are requester-only.
 	editRequest string
 	editMessage int64
+	toldDisk    bool // that the disk is nearly full (under Hub.diskMu)
 }
 
 func (h *Hub) Connect() *Conn {
@@ -512,6 +525,7 @@ func (c *Conn) SetIdentity(id mumble.Identity) {
 	}
 	if becomesReady {
 		c.sendReady(id, c.hub.readyFor(id))
+		c.syncDisk(id)
 	}
 }
 
@@ -862,6 +876,7 @@ func (c *Conn) dispatch(user mumble.Identity, req request) {
 		return
 	case "resync":
 		c.resendReady(*id)
+		c.syncDisk(*id)
 		return
 	case "create-thread", "threads", "get-thread", "rename-thread", "archive-thread", "delete-thread", "follow-thread", "set-thread-archive":
 		c.threadRequest(*id, req)
@@ -1653,7 +1668,7 @@ func (c *Conn) issueUploadToken(id mumble.Identity, emoji string) string {
 
 // issueToken: a token for one upload by this user.
 func (c *Conn) issueToken(id mumble.Identity, t uploadToken) string {
-	t.author = id.Name
+	t.author, t.by = id.Name, id
 	user := tokenUser{registered: id.Registered, id: c.number, kind: t.kind}
 	if id.Registered {
 		user.id = uint64(id.UserID)
@@ -1688,6 +1703,8 @@ const maxTopicLength = 200
 // sends everyone the new list.
 func (c *Conn) manage(id mumble.Identity, req request) {
 	h := c.hub
+	var line stafflog.Line
+	defer line.Write()
 	// Authorized with the lock held: a channel moved meanwhile is checked
 	// in its new category.
 	h.manageMu.Lock()
@@ -1780,6 +1797,16 @@ func (c *Conn) manage(id mumble.Identity, req request) {
 	case err != nil:
 		c.manageError("cannot change the channel")
 		return
+	}
+	// The hub still has the channels as they were.
+	target, voice := fmt.Sprintf("channel:%d", req.Channel), h.mirrorOf(req.Channel)
+	switch {
+	case req.Type == "delete-channel" && h.channelExists(req.Channel): // not one deleted before
+		line.Set(id, req.Type, target, "voice", voice)
+	case req.Type == "delete-category":
+		line.Set(id, req.Type, fmt.Sprintf("category:%d", req.Category))
+	case req.Type == "set-category" && h.categoryOf(req.Channel) != req.Category:
+		line.Set(id, req.Type, target, "voice", voice, "category", req.Category)
 	}
 	if err := h.syncMirrors(private); err != nil {
 		slog.Error("text channel mirrors", "err", err)

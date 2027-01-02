@@ -21,7 +21,8 @@
 - Your settings (the compose `.env`, or `/etc/kallisti.env`; the systemd
   certificate timer also uses `/etc/kallisti-cert.env`). When using Caddy,
   retain its data volume or directory if you need its ACME account and web
-  certificate; the copied Mumble certificate can be restored from Caddy.
+  certificate; the copied Mumble certificate (Compose: the `mumble-certs`
+  volume) needs no backup, it is copied from Caddy again.
 
 ## Database backups
 
@@ -43,7 +44,8 @@ versions gave it the name of a finished copy: do not restore a file that is
 empty or has a `-journal` file next to it. Such files do not count towards
 `BACKUP_KEEP` and are never removed: delete them, each with its journal,
 yourself. `PRAGMA integrity_check` alone does not find them: SQLite can
-turn them into an empty database and answer `ok`.
+turn them into an empty database and answer `ok`. Files with any other name
+(a copy of your own, `kallisti-old.db`) do not count either, and stay.
 
 Copy the backups to another machine as well: a backup on the same disk does
 not help when the disk fails.
